@@ -277,7 +277,7 @@ func TestE2E_PrimeHookCommandWritesToStdout(t *testing.T) {
 	if !strings.Contains(stdout, "Compound Agent Active") {
 		t.Fatalf("expected prime output on stdout, got: %q", stdout)
 	}
-	if !strings.Contains(stdout, "npx ca search") {
+	if !strings.Contains(stdout, "ca search") || strings.Contains(stdout, "npx ca") {
 		t.Errorf("expected CLI guidance in stdout, got: %q", stdout)
 	}
 }
