@@ -137,6 +137,172 @@ func TestUninstallTemplates_AbsentPluginJSONSucceeds(t *testing.T) {
 	}
 }
 
+func TestUninstallAll_PreservesNeutralAndLegacyLessonsButRemovesNeutralRuntime(t *testing.T) {
+	dir := t.TempDir()
+	neutralIndex := filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")
+	neutralPatterns := filepath.Join(dir, ".compound-agent", "lessons", "cct-patterns.jsonl")
+	legacyIndex := filepath.Join(dir, ".claude", "lessons", "index.jsonl")
+	legacyPatterns := filepath.Join(dir, ".claude", "lessons", "cct-patterns.jsonl")
+	wantPreserved := map[string][]byte{
+		neutralIndex:    []byte("neutral lessons\n"),
+		neutralPatterns: []byte("neutral patterns\n"),
+		legacyIndex:     []byte("legacy lessons\n"),
+		legacyPatterns:  []byte("legacy patterns\n"),
+	}
+	for path, data := range wantPreserved {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+
+	runtimePaths := []string{
+		filepath.Join(dir, ".compound-agent", ".cache", "lessons.sqlite"),
+		filepath.Join(dir, ".compound-agent", "agent_logs", "run.log"),
+		filepath.Join(dir, ".compound-agent", ".ca-phase-state.json"),
+	}
+	for _, path := range runtimePaths {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, []byte("runtime\n"), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+
+	if _, err := Uninstall(dir, UninstallOptions{Mode: UninstallAll}); err != nil {
+		t.Fatalf("Uninstall all: %v", err)
+	}
+
+	for path, want := range wantPreserved {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Errorf("uninstall removed lessons data %s: %v", path, err)
+		} else if string(got) != string(want) {
+			t.Errorf("uninstall changed lessons data %s: got %q, want %q", path, got, want)
+		}
+	}
+	for _, path := range runtimePaths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("uninstall left neutral cache/runtime path %s: %v", path, err)
+		}
+	}
+}
+
+func TestUninstallCodex_RemovesManagedAssetsAndPreservesLessons(t *testing.T) {
+	dir := newHarnessRepo(t)
+	if _, err := InitRepo(dir, InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex assets: %v", err)
+	}
+
+	lessonsPath := filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")
+	if err := os.WriteFile(lessonsPath, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatalf("seed lesson: %v", err)
+	}
+
+	hooksResult, err := Uninstall(dir, UninstallOptions{Mode: UninstallHooksOnly})
+	if err != nil {
+		t.Fatalf("uninstall Codex hooks: %v", err)
+	}
+	if !hooksResult.HooksRemoved {
+		t.Error("Codex hooks removal was not reported")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".codex", "hooks.json")); !os.IsNotExist(err) {
+		t.Errorf("Codex hooks remain after hooks-only uninstall: %v", err)
+	}
+	for _, rel := range []string{
+		filepath.Join(".codex", "config.toml"),
+		filepath.Join(".codex", "agents", "implementer.toml"),
+		filepath.Join(".agents", "skills", "compound-work", "SKILL.md"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("hooks-only uninstall removed template %s: %v", rel, err)
+		}
+	}
+
+	templatesResult, err := Uninstall(dir, UninstallOptions{Mode: UninstallTemplates})
+	if err != nil {
+		t.Fatalf("uninstall Codex templates: %v", err)
+	}
+	if len(templatesResult.TemplatesRemoved) == 0 {
+		t.Error("Codex template removal was not reported")
+	}
+	for _, rel := range []string{
+		filepath.Join(".codex", "config.toml"),
+		filepath.Join(".codex", "agents", "implementer.toml"),
+		filepath.Join(".agents", "skills", "compound-work", "SKILL.md"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+			t.Errorf("managed Codex template remains after uninstall: %s: %v", rel, err)
+		}
+	}
+	data, err := os.ReadFile(lessonsPath)
+	if err != nil || string(data) != "keep me\n" {
+		t.Errorf("Codex uninstall changed neutral lessons: data=%q err=%v", data, err)
+	}
+}
+
+func TestUninstallCodex_PreservesModifiedAndUnrelatedFiles(t *testing.T) {
+	dir := newHarnessRepo(t)
+	if _, err := InitRepo(dir, InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex assets: %v", err)
+	}
+
+	modifiedAgent := filepath.Join(dir, ".codex", "agents", "implementer.toml")
+	customConfig := filepath.Join(dir, ".codex", "config.toml")
+	if err := os.WriteFile(modifiedAgent, []byte("user changes\n"), 0o644); err != nil {
+		t.Fatalf("modify agent: %v", err)
+	}
+	if err := os.WriteFile(customConfig, []byte("approval_policy = \"never\"\n"), 0o644); err != nil {
+		t.Fatalf("replace config: %v", err)
+	}
+
+	if _, err := Uninstall(dir, UninstallOptions{Mode: UninstallTemplates}); err != nil {
+		t.Fatalf("uninstall Codex templates: %v", err)
+	}
+	for path, want := range map[string]string{
+		modifiedAgent: "user changes\n",
+		customConfig:  "approval_policy = \"never\"\n",
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Errorf("uninstall removed user-owned file %s: %v", path, err)
+		} else if string(got) != want {
+			t.Errorf("uninstall changed %s: got %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestUninstallCodex_RejectsSymlinkedManagedAncestors(t *testing.T) {
+	dir := t.TempDir()
+	external := t.TempDir()
+	externalHooks := filepath.Join(external, "hooks.json")
+	want := []byte("external\n")
+	if err := os.WriteFile(externalHooks, want, 0o644); err != nil {
+		t.Fatalf("seed external hooks: %v", err)
+	}
+	if err := os.Symlink(external, filepath.Join(dir, ".codex")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := Uninstall(dir, UninstallOptions{Mode: UninstallAll}); err == nil {
+		t.Fatal("uninstall must reject a symlinked managed ancestor")
+	}
+	if got, err := os.ReadFile(externalHooks); err != nil || string(got) != string(want) {
+		t.Errorf("uninstall changed external hooks: data=%q err=%v", got, err)
+	}
+}
+
 // Regression: workflow → minimal --confirm-prune should prune the
 // workflow-specific templates (Opus review P3).
 func TestInitRepo_Downgrade_WorkflowToMinimalWithConfirmPrunes(t *testing.T) {

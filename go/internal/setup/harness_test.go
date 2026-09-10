@@ -397,11 +397,430 @@ func TestSetup_HarnessCodex_InstallsCodexOnly(t *testing.T) {
 	}
 }
 
-// The codex config.toml must carry the full soft phase-gate protocol so the
-// in-prompt gate has a memory-file complement: mandatory recall, phase gates,
-// the verification contract, the epic-completion markers, and the explicit commit
-// reminder (codex does not auto-commit).
-func TestSetup_HarnessCodex_ConfigCarriesCompoundProtocol(t *testing.T) {
+func TestSetup_HarnessCodexWorkflow_InstallsNativeAssets(t *testing.T) {
+	dir := newHarnessRepo(t)
+	binaryPath := filepath.Join(dir, "tools", "ca")
+
+	if _, err := InitRepo(dir, InitOptions{
+		BinaryPath: binaryPath,
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("--harness codex workflow InitRepo: %v", err)
+	}
+
+	assets := []struct {
+		path       string
+		wantMarker string
+	}{
+		{path: filepath.Join(".codex", "hooks.json"), wantMarker: "SessionStart"},
+		{path: filepath.Join(".codex", "agents", "implementation-reviewer.toml"), wantMarker: `name = "implementation_reviewer"`},
+		{path: filepath.Join(".codex", "agents", "implementer.toml"), wantMarker: `name = "implementer"`},
+		{path: filepath.Join(".codex", "agents", "invariant-designer.toml"), wantMarker: `name = "invariant_designer"`},
+		{path: filepath.Join(".codex", "agents", "repo-analyst.toml"), wantMarker: `name = "repo_analyst"`},
+		{path: filepath.Join(".codex", "agents", "security-reviewer.toml"), wantMarker: `name = "security_reviewer"`},
+		{path: filepath.Join(".codex", "agents", "test-writer.toml"), wantMarker: `name = "test_writer"`},
+		{path: filepath.Join(".agents", "skills", "compound-cook-it", "SKILL.md"), wantMarker: "name: compound-cook-it"},
+		{path: filepath.Join(".agents", "skills", "compound-learn", "SKILL.md"), wantMarker: "name: compound-learn"},
+		{path: filepath.Join(".agents", "skills", "compound-plan", "SKILL.md"), wantMarker: "name: compound-plan"},
+		{path: filepath.Join(".agents", "skills", "compound-review", "SKILL.md"), wantMarker: "name: compound-review"},
+		{path: filepath.Join(".agents", "skills", "compound-spec-dev", "SKILL.md"), wantMarker: "name: compound-spec-dev"},
+		{path: filepath.Join(".agents", "skills", "compound-work", "SKILL.md"), wantMarker: "name: compound-work"},
+	}
+	for _, asset := range assets {
+		t.Run(asset.path, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(dir, asset.path))
+			if err != nil {
+				t.Fatalf("read installed Codex asset: %v", err)
+			}
+			if !strings.Contains(string(data), asset.wantMarker) {
+				t.Errorf("installed Codex asset missing marker %q", asset.wantMarker)
+			}
+		})
+	}
+
+	hooksData, err := os.ReadFile(filepath.Join(dir, ".codex", "hooks.json"))
+	if err != nil {
+		t.Fatalf("read installed Codex hooks: %v", err)
+	}
+	var manifest struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command        string `json:"command"`
+				CommandWindows string `json:"commandWindows"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(hooksData, &manifest); err != nil {
+		t.Fatalf("installed Codex hooks are not valid JSON: %v", err)
+	}
+	for _, hookType := range []string{"SessionStart", "UserPromptSubmit"} {
+		groups := manifest.Hooks[hookType]
+		if len(groups) == 0 || len(groups[0].Hooks) == 0 {
+			t.Fatalf("installed Codex hooks missing %s command", hookType)
+		}
+		for _, hook := range groups[0].Hooks {
+			for field, command := range map[string]string{
+				"command":        hook.Command,
+				"commandWindows": hook.CommandWindows,
+			} {
+				if command == "" {
+					continue
+				}
+				if !strings.Contains(command, binaryPath) {
+					t.Errorf("%s %s does not use provided BinaryPath %q: %s", hookType, field, binaryPath, command)
+				}
+				if strings.Contains(command, "git rev-parse") || strings.Contains(command, "node ") {
+					t.Errorf("%s %s retains repo-local node/bin/ca wiring: %s", hookType, field, command)
+				}
+			}
+		}
+	}
+	if strings.Contains(string(hooksData), "{{BIN}}") {
+		t.Error("installed Codex hooks retain an unsubstituted {{BIN}} placeholder")
+	}
+
+	for _, rel := range []string{
+		filepath.Join(".claude", "commands", "compound"),
+		filepath.Join(".claude", "agents", "compound"),
+		filepath.Join(".claude", "skills", "compound"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+			t.Errorf("codex-only workflow install must not create Claude asset %s", rel)
+		}
+	}
+}
+
+func TestSetup_HarnessCodexWorkflow_IdempotentAndRejectsModifiedManagedAssets(t *testing.T) {
+	dir := newHarnessRepo(t)
+	opts := InitOptions{
+		BinaryPath: filepath.Join(dir, "tools", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}
+	managedPaths := []string{
+		filepath.Join(".codex", "hooks.json"),
+		filepath.Join(".codex", "agents", "implementation-reviewer.toml"),
+		filepath.Join(".codex", "agents", "implementer.toml"),
+		filepath.Join(".codex", "agents", "invariant-designer.toml"),
+		filepath.Join(".codex", "agents", "repo-analyst.toml"),
+		filepath.Join(".codex", "agents", "security-reviewer.toml"),
+		filepath.Join(".codex", "agents", "test-writer.toml"),
+		filepath.Join(".agents", "skills", "compound-cook-it", "SKILL.md"),
+		filepath.Join(".agents", "skills", "compound-learn", "SKILL.md"),
+		filepath.Join(".agents", "skills", "compound-plan", "SKILL.md"),
+		filepath.Join(".agents", "skills", "compound-review", "SKILL.md"),
+		filepath.Join(".agents", "skills", "compound-spec-dev", "SKILL.md"),
+		filepath.Join(".agents", "skills", "compound-work", "SKILL.md"),
+	}
+
+	if _, err := InitRepo(dir, opts); err != nil {
+		t.Fatalf("first Codex workflow InitRepo: %v", err)
+	}
+	want := make(map[string][]byte, len(managedPaths))
+	for _, rel := range managedPaths {
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatalf("read first installed %s: %v", rel, err)
+		}
+		want[rel] = data
+	}
+
+	if _, err := InitRepo(dir, opts); err != nil {
+		t.Fatalf("idempotent Codex workflow InitRepo: %v", err)
+	}
+	for _, rel := range managedPaths {
+		got, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatalf("read idempotently installed %s: %v", rel, err)
+		}
+		if string(got) != string(want[rel]) {
+			t.Errorf("managed Codex asset changed on no-op reinstall: %s", rel)
+		}
+	}
+
+	modified := filepath.Join(dir, ".codex", "agents", "implementer.toml")
+	if err := os.WriteFile(modified, []byte("user-owned content\n"), 0644); err != nil {
+		t.Fatalf("modify managed asset: %v", err)
+	}
+	if _, err := InitRepo(dir, opts); err == nil {
+		t.Fatal("Codex workflow setup must reject a modified managed asset")
+	}
+	got, err := os.ReadFile(modified)
+	if err != nil {
+		t.Fatalf("read modified asset: %v", err)
+	}
+	if string(got) != "user-owned content\n" {
+		t.Fatalf("setup overwrote modified asset: %q", got)
+	}
+}
+
+func TestSetup_HarnessCodex_MergesAndUninstallsOnlyManagedHooks(t *testing.T) {
+	dir := newHarnessRepo(t)
+	hooksPath := filepath.Join(dir, ".codex", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(hooksPath), 0o755); err != nil {
+		t.Fatalf("mkdir .codex: %v", err)
+	}
+	custom := `{
+  "custom": "keep",
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "./security-check"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "./cleanup"}]}]
+  }
+}`
+	if err := os.WriteFile(hooksPath, []byte(custom), 0o644); err != nil {
+		t.Fatalf("seed custom hooks: %v", err)
+	}
+
+	if _, err := InitRepo(dir, InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex hooks alongside custom hooks: %v", err)
+	}
+	installed, err := os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatalf("read merged hooks: %v", err)
+	}
+	for _, want := range []string{"./security-check", "./cleanup", "Loading Compound Agent memory"} {
+		if !strings.Contains(string(installed), want) {
+			t.Errorf("merged hooks missing %q", want)
+		}
+	}
+
+	if _, err := Uninstall(dir, UninstallOptions{Mode: UninstallHooksOnly}); err != nil {
+		t.Fatalf("uninstall managed Codex hooks: %v", err)
+	}
+	remaining, err := os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatalf("custom hooks file should remain: %v", err)
+	}
+	for _, want := range []string{"./security-check", "./cleanup", `"custom"`} {
+		if !strings.Contains(string(remaining), want) {
+			t.Errorf("uninstall removed custom hooks content %q", want)
+		}
+	}
+	if strings.Contains(string(remaining), "Compound Agent memory") {
+		t.Error("uninstall left managed Codex hooks")
+	}
+}
+
+func TestSetup_HarnessCodex_PreservesCustomHookInManagedGroup(t *testing.T) {
+	dir := newHarnessRepo(t)
+	opts := InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}
+	if _, err := InitRepo(dir, opts); err != nil {
+		t.Fatalf("install Codex hooks: %v", err)
+	}
+	hooksPath := filepath.Join(dir, ".codex", "hooks.json")
+	data, err := os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatalf("read hooks: %v", err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("parse hooks: %v", err)
+	}
+	hooks := manifest["hooks"].(map[string]any)
+	groups := hooks["SessionStart"].([]any)
+	group := groups[0].(map[string]any)
+	entries := group["hooks"].([]any)
+	group["hooks"] = append(entries, map[string]any{
+		"type":          "command",
+		"command":       "./security-check",
+		"statusMessage": "Custom security hook",
+	}, map[string]any{
+		"type":                   "command",
+		"command":                "/custom/ca prime 2>/dev/null || true",
+		"commandWindows":         "& C:\\custom\\ca.exe prime 2>$null; exit 0",
+		"timeout":                20,
+		"statusMessage":          "Loading Compound Agent memory",
+		"additionalContextLimit": 6000,
+	})
+	updated, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal hooks: %v", err)
+	}
+	if err := os.WriteFile(hooksPath, append(updated, '\n'), 0o644); err != nil {
+		t.Fatalf("write mixed hook group: %v", err)
+	}
+
+	if _, err := InitRepo(dir, opts); err != nil {
+		t.Fatalf("reinstall with mixed hook group: %v", err)
+	}
+	data, err = os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatalf("read reinstalled hooks: %v", err)
+	}
+	if strings.Count(string(data), "./security-check") != 1 {
+		t.Fatalf("reinstall did not preserve custom hook exactly once: %s", data)
+	}
+	if _, err := Uninstall(dir, UninstallOptions{Mode: UninstallHooksOnly}); err != nil {
+		t.Fatalf("uninstall managed hooks: %v", err)
+	}
+	data, err = os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatalf("mixed hooks file should remain: %v", err)
+	}
+	if !strings.Contains(string(data), "./security-check") {
+		t.Fatal("uninstall removed custom hook from managed group")
+	}
+	if !strings.Contains(string(data), "/custom/ca prime") {
+		t.Fatal("uninstall removed an exact-looking custom hook without the ownership marker")
+	}
+	if strings.Contains(string(data), codexHookMarker) {
+		t.Fatal("uninstall left a managed hook entry")
+	}
+}
+
+func TestSetup_HarnessCodex_RejectsAgentsDirectoryBeforeStorageMutation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "AGENTS.md"), 0o755); err != nil {
+		t.Fatalf("seed AGENTS.md directory: %v", err)
+	}
+
+	_, err := InitRepo(dir, InitOptions{
+		SkipHooks: true,
+		Profile:   ProfileMinimal,
+		Targets:   []HarnessTarget{HarnessCodex},
+	})
+	if err == nil {
+		t.Fatal("setup must reject an AGENTS.md directory")
+	}
+	if _, statErr := os.Lstat(filepath.Join(dir, ".compound-agent")); !os.IsNotExist(statErr) {
+		t.Errorf("storage created before AGENTS.md collision was rejected: %v", statErr)
+	}
+}
+
+func TestHasCodexHooks_RequiresBothManagedEvents(t *testing.T) {
+	dir := newHarnessRepo(t)
+	if _, err := InitRepo(dir, InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex hooks: %v", err)
+	}
+	if !HasCodexHooks(dir) {
+		t.Fatal("complete Codex hook manifest not recognized")
+	}
+	hooksPath := filepath.Join(dir, ".codex", "hooks.json")
+	data, err := os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	delete(manifest["hooks"].(map[string]any), "UserPromptSubmit")
+	data, err = json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooksPath, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if HasCodexHooks(dir) {
+		t.Fatal("partial Codex hook manifest reported as complete")
+	}
+}
+
+func TestSetup_HarnessCodex_RefusesUnresolvedHookBinary(t *testing.T) {
+	dir := newHarnessRepo(t)
+	_, err := InitRepo(dir, InitOptions{
+		Profile: ProfileWorkflow,
+		Targets: []HarnessTarget{HarnessCodex},
+	})
+	if err == nil {
+		t.Fatal("Codex hooks must require a resolved binary path")
+	}
+	if !strings.Contains(err.Error(), "binary path") {
+		t.Fatalf("error should identify missing binary path, got: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, ".codex", "hooks.json")); !os.IsNotExist(statErr) {
+		t.Errorf("setup wrote hooks despite unresolved binary: %v", statErr)
+	}
+}
+
+func TestSetup_HarnessCodex_RejectsCustomConfigWithoutOverwriting(t *testing.T) {
+	dir := newHarnessRepo(t)
+	configPath := filepath.Join(dir, ".codex", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatalf("mkdir .codex: %v", err)
+	}
+	want := []byte("approval_policy = \"never\"\n")
+	if err := os.WriteFile(configPath, want, 0o644); err != nil {
+		t.Fatalf("seed custom config: %v", err)
+	}
+
+	_, err := InitRepo(dir, InitOptions{
+		SkipHooks: true,
+		Profile:   ProfileWorkflow,
+		Targets:   []HarnessTarget{HarnessCodex},
+	})
+	if err == nil {
+		t.Fatal("Codex setup must reject an unrelated config.toml")
+	}
+	got, readErr := os.ReadFile(configPath)
+	if readErr != nil {
+		t.Fatalf("read custom config: %v", readErr)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("custom config was overwritten: got %q", got)
+	}
+}
+
+func TestSetup_HarnessCodex_RejectsSymlinkedManagedAncestor(t *testing.T) {
+	dir := newHarnessRepo(t)
+	external := t.TempDir()
+	externalConfig := filepath.Join(external, "config.toml")
+	want := []byte("approval_policy = \"never\"\n")
+	if err := os.WriteFile(externalConfig, want, 0o644); err != nil {
+		t.Fatalf("seed external config: %v", err)
+	}
+	if err := os.Symlink(external, filepath.Join(dir, ".codex")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	_, err := InitRepo(dir, InitOptions{
+		SkipHooks: true,
+		Profile:   ProfileWorkflow,
+		Targets:   []HarnessTarget{HarnessCodex},
+	})
+	if err == nil {
+		t.Fatal("Codex setup must reject a symlinked managed ancestor")
+	}
+	if got, err := os.ReadFile(externalConfig); err != nil || string(got) != string(want) {
+		t.Errorf("setup changed external config: data=%q err=%v", got, err)
+	}
+}
+
+func TestSetup_HarnessCodexWorkflow_PropagatesManagedAssetWriteError(t *testing.T) {
+	dir := newHarnessRepo(t)
+	hooksPath := filepath.Join(dir, ".codex", "hooks.json")
+	if err := os.MkdirAll(hooksPath, 0755); err != nil {
+		t.Fatalf("seed hooks path as directory: %v", err)
+	}
+
+	_, err := InitRepo(dir, InitOptions{
+		BinaryPath: filepath.Join(dir, "tools", "ca"),
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	})
+	if err == nil {
+		t.Fatal("expected Codex workflow install to report hooks.json write error")
+	}
+	if !strings.Contains(err.Error(), "hooks.json") {
+		t.Errorf("Codex asset write error should identify hooks.json, got: %v", err)
+	}
+}
+
+func TestSetup_HarnessCodex_ConfigIsNativeOnly(t *testing.T) {
 	dir := newHarnessRepo(t)
 
 	if _, err := InitRepo(dir, InitOptions{SkipHooks: true, Targets: []HarnessTarget{HarnessCodex}}); err != nil {
@@ -413,14 +832,156 @@ func TestSetup_HarnessCodex_ConfigCarriesCompoundProtocol(t *testing.T) {
 	}
 	content := string(data)
 	for _, want := range []string{
-		"ca search", "ca phase-check", "ca verify-gates",
-		"Phase Gate", "Verification Contract",
-		"EPIC_COMPLETE", "EPIC_FAILED", "HUMAN_REQUIRED",
-		"git add -A", "git commit", "git push",
+		"[features]",
+		"hooks = true",
+		"[agents]",
+		"enabled = true",
+		"max_concurrent_threads_per_session = 8",
+		"interrupt_message = true",
 	} {
 		if !strings.Contains(content, want) {
-			t.Errorf("installed codex config.toml missing protocol element %q", want)
+			t.Errorf("installed codex config.toml missing native setting %q", want)
 		}
+	}
+	for _, legacy := range []string{
+		"[compound-agent]",
+		"ca search",
+		"ca phase-check",
+		"ca verify-gates",
+		"Phase Gate",
+		"Verification Contract",
+		"EPIC_COMPLETE",
+		"git commit",
+	} {
+		if strings.Contains(content, legacy) {
+			t.Errorf("installed codex config.toml retains legacy soft protocol %q", legacy)
+		}
+	}
+}
+
+func TestSetup_HarnessCodexMinimal_OmitsWorkflowTemplates(t *testing.T) {
+	dir := newHarnessRepo(t)
+
+	if _, err := InitRepo(dir, InitOptions{
+		BinaryPath: filepath.Join(dir, "tools", "ca"),
+		Profile:    ProfileMinimal,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("--harness codex minimal InitRepo: %v", err)
+	}
+
+	for _, rel := range []string{
+		filepath.Join(".codex", "agents"),
+		filepath.Join(".agents", "skills"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+			t.Errorf("minimal Codex install must not create workflow template path %s", rel)
+		}
+	}
+	for _, rel := range []string{
+		"AGENTS.md",
+		filepath.Join(".codex", "config.toml"),
+		filepath.Join(".codex", "hooks.json"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("minimal Codex install should retain base asset %s: %v", rel, err)
+		}
+	}
+}
+
+func TestSetup_HarnessCodex_DowngradeToMinimalRequiresConfirmationAndPrunes(t *testing.T) {
+	dir := newHarnessRepo(t)
+	binaryPath := filepath.Join(dir, "bin", "ca")
+	workflow := InitOptions{
+		BinaryPath: binaryPath,
+		Profile:    ProfileWorkflow,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}
+	if _, err := InitRepo(dir, workflow); err != nil {
+		t.Fatalf("install workflow profile: %v", err)
+	}
+
+	minimal := InitOptions{
+		BinaryPath: binaryPath,
+		Profile:    ProfileMinimal,
+		Targets:    []HarnessTarget{HarnessCodex},
+	}
+	if _, err := InitRepo(dir, minimal); err == nil {
+		t.Fatal("workflow to minimal downgrade must require confirmation")
+	}
+	minimal.ConfirmPrune = true
+	result, err := InitRepo(dir, minimal)
+	if err != nil {
+		t.Fatalf("confirmed workflow to minimal downgrade: %v", err)
+	}
+	if result.TemplatesPruned != 12 {
+		t.Fatalf("TemplatesPruned = %d, want 12", result.TemplatesPruned)
+	}
+	for rel := range codexWorkflowFiles() {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+			t.Errorf("workflow asset remains after minimal downgrade: %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".codex", "config.toml")); err != nil {
+		t.Errorf("minimal config removed during downgrade: %v", err)
+	}
+}
+
+func TestSetup_HarnessCodexSkipHooks_OmitsHooksOnly(t *testing.T) {
+	dir := newHarnessRepo(t)
+
+	if _, err := InitRepo(dir, InitOptions{
+		SkipHooks: true,
+		Profile:   ProfileWorkflow,
+		Targets:   []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("--harness codex --skip-hooks InitRepo: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, ".codex", "hooks.json")); !os.IsNotExist(err) {
+		t.Error("Codex install with SkipHooks must not create .codex/hooks.json")
+	}
+	for _, rel := range []string{
+		"AGENTS.md",
+		filepath.Join(".codex", "config.toml"),
+		filepath.Join(".codex", "agents", "implementer.toml"),
+		filepath.Join(".agents", "skills", "compound-work", "SKILL.md"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("SkipHooks should retain Codex template asset %s: %v", rel, err)
+		}
+	}
+}
+
+func TestSetup_HarnessCodexSkipTemplates_InstallsHooksOnly(t *testing.T) {
+	dir := newHarnessRepo(t)
+	binaryPath := filepath.Join(dir, "tools", "ca")
+
+	if _, err := InitRepo(dir, InitOptions{
+		SkipTemplates: true,
+		BinaryPath:    binaryPath,
+		Profile:       ProfileWorkflow,
+		Targets:       []HarnessTarget{HarnessCodex},
+	}); err != nil {
+		t.Fatalf("--harness codex --skip-templates InitRepo: %v", err)
+	}
+
+	for _, rel := range []string{
+		"AGENTS.md",
+		filepath.Join(".codex", "config.toml"),
+		filepath.Join(".codex", "agents"),
+		filepath.Join(".agents", "skills"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+			t.Errorf("SkipTemplates must not create Codex template path %s", rel)
+		}
+	}
+	hooks, err := os.ReadFile(filepath.Join(dir, ".codex", "hooks.json"))
+	if err != nil {
+		t.Fatalf("SkipTemplates should still install Codex hooks: %v", err)
+	}
+	if !strings.Contains(string(hooks), binaryPath) {
+		t.Errorf("Codex hooks installed with SkipTemplates do not use BinaryPath %q", binaryPath)
 	}
 }
 

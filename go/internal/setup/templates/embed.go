@@ -57,8 +57,8 @@ var gooseReviewCorrectness string
 //go:embed harness/goose/review-quality.yaml
 var gooseReviewQuality string
 
-//go:embed harness/codex/config.toml
-var codexConfig string
+//go:embed harness/codex
+var codexFS embed.FS
 
 //go:embed harness/agy/AGENTS.md
 var agyMemory string
@@ -122,9 +122,43 @@ func GooseReviewSubrecipes() map[string]string {
 	}
 }
 
-// CodexConfig returns the Codex config.toml with the {{VERSION}} placeholder.
+// CodexConfig returns the native Codex project configuration.
 func CodexConfig() string {
-	return codexConfig
+	data, _ := fs.ReadFile(codexFS, "harness/codex/config.toml")
+	return string(data)
+}
+
+// CodexHooksJSON returns the Codex hooks manifest with the {{BIN}} and
+// {{BIN_WINDOWS}} command placeholders.
+func CodexHooksJSON() string {
+	data, _ := fs.ReadFile(codexFS, "harness/codex/hooks.json")
+	return string(data)
+}
+
+// CodexAgentTemplates returns the native Codex agent TOML templates keyed by
+// filename.
+func CodexAgentTemplates() map[string]string {
+	return readEmbedDir(codexFS, "harness/codex/agents")
+}
+
+// CodexSkillTemplates returns native Codex Compound skills keyed by skill name.
+func CodexSkillTemplates() map[string]string {
+	const root = "harness/codex/skills"
+	result := make(map[string]string)
+	_ = fs.WalkDir(codexFS, root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path.Base(p) != "SKILL.md" {
+			return err
+		}
+		parts := strings.Split(p, "/")
+		if len(parts) == 5 {
+			data, readErr := fs.ReadFile(codexFS, p)
+			if readErr == nil {
+				result[parts[3]] = string(data)
+			}
+		}
+		return nil
+	})
+	return result
 }
 
 // AgyMemory returns the Antigravity CLI (agy) AGENTS.md protocol section. It is

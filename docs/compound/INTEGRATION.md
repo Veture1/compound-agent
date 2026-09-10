@@ -6,7 +6,7 @@ summary: "Memory system, hooks, beads integration, and agent guidance"
 
 # Integration
 
-Deep integration topics for compound-agent: memory system internals, Claude Code hooks, beads workflow, and agent guidance.
+Deep integration topics for compound-agent: memory system internals, native harness hooks, beads workflow, and agent guidance.
 
 ---
 
@@ -14,7 +14,10 @@ Deep integration topics for compound-agent: memory system internals, Claude Code
 
 ### Storage format
 
-Memory items are stored as newline-delimited JSON in `.claude/lessons/index.jsonl`. Each line is a complete JSON object:
+Memory items are stored as newline-delimited JSON in
+`.compound-agent/lessons/index.jsonl`. Synthesized CCT patterns live alongside them
+in `.compound-agent/lessons/cct-patterns.jsonl`. Both JSONL files are intended to be
+tracked by git. Each lesson line is a complete JSON object:
 
 ```json
 {"id":"L-abc123","type":"lesson","trigger":"Shell injection via execSync","insight":"Use execFileSync with array args","tags":["security"],"source":"manual","context":{"tool":"cli","intent":"manual learning"},"created":"2026-02-15T10:00:00Z","confirmed":true,"severity":"high","supersedes":[],"related":[]}
@@ -22,13 +25,30 @@ Memory items are stored as newline-delimited JSON in `.claude/lessons/index.json
 
 ### Indexing
 
-The SQLite index at `.claude/.cache/lessons.sqlite` provides:
+The SQLite index at `.compound-agent/.cache/lessons.sqlite` provides:
 
 - **FTS5 full-text search** for keyword queries (`ca search`)
 - **Embedding cache** for vector similarity (avoids re-computing embeddings)
 - **Retrieval count tracking** for usage statistics
 
 The index is rebuilt automatically when the JSONL changes. Force rebuild with `ca rebuild --force`.
+
+### Legacy store migration
+
+The harness-neutral `.compound-agent/` directory is canonical for fresh repositories.
+When it is absent, normal commands continue to use an existing
+`.claude/lessons/index.jsonl` so upgrading the CLI alone does not strand data. Setup
+migrates the legacy `lessons/` directory byte-for-byte, including
+`cct-patterns.jsonl`, when no canonical store exists.
+
+If both legacy and canonical stores exist, setup fails closed before writing harness
+assets. It does not merge, overwrite, or choose one silently; reconcile the JSONL data
+explicitly, remove the obsolete store, and rerun setup. Legacy SQLite cache files need
+not be migrated because `.compound-agent/.cache/` is rebuildable.
+
+Uninstall preserves lesson and CCT-pattern JSONL in both canonical and legacy
+locations. It may remove generated harness integrations and disposable
+`.compound-agent/.cache/` and runtime artifacts.
 
 ### Search mechanisms
 
@@ -90,6 +110,24 @@ ca compound
 
 ---
 
+## Codex hooks, agents, and skills
+
+`ca setup --harness codex` installs Codex-native project assets:
+
+- `.codex/hooks.json` with `SessionStart` and `UserPromptSubmit` commands wired to
+  the resolved `ca` binary
+- six `.codex/agents/*.toml` roles: implementation reviewer, implementer,
+  invariant designer, repository analyst, security reviewer, and test writer
+- six `.agents/skills/*/SKILL.md` workflows: spec development, planning, work,
+  review, learning, and the complete cook-it cycle
+
+The default `full` profile and the `workflow` profile install all of these assets. The
+`minimal` profile keeps Codex configuration and hooks but omits the agents and skills.
+`--skip-hooks` and `--skip-templates` control those two groups independently. Codex
+must trust the repository before it loads project configuration and hooks.
+
+---
+
 ## Coding harnesses
 
 Compound-agent integrates with multiple coding harnesses. Select one at setup with `ca setup --harness <name>`:
@@ -98,7 +136,7 @@ Compound-agent integrates with multiple coding harnesses. Select one at setup wi
 |---------|--------|-------|
 | **Claude Code** | Full loop + reviewers | Default implementer for `ca loop`. |
 | **goose** | Full loop | Runs open and local models (for example `--model ollama/qwen2.5-coder:14b`). Sets `GOOSE_TOOLSHIM=1` automatically for ollama models. |
-| **codex** | Full loop | Default model `gpt-5.5-codex`, driven via `codex exec`. Valid reviewers are codex and agy. |
+| **codex** | Native hooks + workflow + full loop | `ca setup --harness codex` installs native hooks, six agents, and six skills. The loop uses `codex exec`; valid reviewers are codex and agy. |
 | **agy** | Full loop + reviewer | The Antigravity CLI, successor to the standalone gemini CLI (whose usage was removed). Default model `gemini-3.1-pro`, driven via `agy -p --dangerously-skip-permissions --model` (OAuth auth, no API-key env var). Installs AGENTS.md. Valid reviewers are codex and agy. The deprecated `gemini` and `antigravity` aliases still resolve to `agy` with a warning. |
 
 Implementers are selected per loop with `ca loop --implementer <name>`. See CLI_REFERENCE.md for the full flag matrix.

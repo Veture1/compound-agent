@@ -12,7 +12,7 @@ import (
 func TestSocketPath(t *testing.T) {
 	dir := t.TempDir()
 	got := SocketPath(dir)
-	want := filepath.Join(dir, ".claude", ".cache", "embed-daemon.sock")
+	want := filepath.Join(dir, ".compound-agent", ".cache", "embed-daemon.sock")
 	if got != want {
 		t.Errorf("SocketPath = %v, want %v", got, want)
 	}
@@ -84,9 +84,50 @@ func TestFindModelFiles_NotFound(t *testing.T) {
 func TestModelDownloadDir(t *testing.T) {
 	dir := t.TempDir()
 	got := ModelDownloadDir(dir)
-	want := filepath.Join(dir, ".claude", ".cache", "model")
+	want := filepath.Join(dir, ".compound-agent", ".cache", "model")
 	if got != want {
 		t.Errorf("ModelDownloadDir = %v, want %v", got, want)
+	}
+}
+
+func TestDownloadModel_RejectsSymlinkedCacheAncestor(t *testing.T) {
+	repoRoot := t.TempDir()
+	external := t.TempDir()
+	if err := os.Symlink(external, filepath.Join(repoRoot, ".compound-agent")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := DownloadModel(repoRoot, nil); err == nil {
+		t.Fatal("DownloadModel must reject a symlinked cache ancestor")
+	}
+	entries, err := os.ReadDir(external)
+	if err != nil {
+		t.Fatalf("read external dir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("DownloadModel wrote outside repository: %v", entries)
+	}
+}
+
+func TestFindModelFiles_IgnoresSymlinkedNeutralCache(t *testing.T) {
+	repoRoot := t.TempDir()
+	external := t.TempDir()
+	modelDir := filepath.Join(external, ".cache", "model")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatalf("mkdir external model dir: %v", err)
+	}
+	for _, name := range []string{"model_quantized.onnx", "tokenizer.json"} {
+		if err := os.WriteFile(filepath.Join(modelDir, name), []byte("external"), 0o644); err != nil {
+			t.Fatalf("seed external %s: %v", name, err)
+		}
+	}
+	if err := os.Symlink(external, filepath.Join(repoRoot, ".compound-agent")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	model, tokenizer := FindModelFiles(repoRoot)
+	if model != "" || tokenizer != "" {
+		t.Fatalf("FindModelFiles followed symlinked neutral cache: model=%q tokenizer=%q", model, tokenizer)
 	}
 }
 
@@ -152,7 +193,7 @@ func contains(s, substr string) bool {
 
 func TestFindModelFiles_InCacheDir(t *testing.T) {
 	dir := t.TempDir()
-	modelDir := filepath.Join(dir, ".claude", ".cache", "model")
+	modelDir := filepath.Join(dir, ".compound-agent", ".cache", "model")
 	os.MkdirAll(modelDir, 0755)
 	os.WriteFile(filepath.Join(modelDir, "model_quantized.onnx"), []byte("fake"), 0644)
 	os.WriteFile(filepath.Join(modelDir, "tokenizer.json"), []byte("fake"), 0644)

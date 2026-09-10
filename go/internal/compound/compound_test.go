@@ -177,6 +177,32 @@ func TestReadCctPatterns_NonExistent(t *testing.T) {
 	}
 }
 
+func TestCctPatterns_RejectsSymlinkedFile(t *testing.T) {
+	dir := t.TempDir()
+	lessonsDir := filepath.Join(dir, ".compound-agent", "lessons")
+	if err := os.MkdirAll(lessonsDir, 0o755); err != nil {
+		t.Fatalf("mkdir lessons: %v", err)
+	}
+	externalPath := filepath.Join(t.TempDir(), "outside.jsonl")
+	want := []byte("outside\n")
+	if err := os.WriteFile(externalPath, want, 0o644); err != nil {
+		t.Fatalf("write external patterns: %v", err)
+	}
+	if err := os.Symlink(externalPath, filepath.Join(lessonsDir, "cct-patterns.jsonl")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := ReadCctPatterns(dir); err == nil {
+		t.Fatal("ReadCctPatterns must reject a symlinked pattern file")
+	}
+	if err := WriteCctPatterns(dir, []CctPattern{{ID: "CCT-test"}}); err == nil {
+		t.Fatal("WriteCctPatterns must reject a symlinked pattern file")
+	}
+	if got, err := os.ReadFile(externalPath); err != nil || string(got) != string(want) {
+		t.Errorf("external patterns changed: data=%q err=%v", got, err)
+	}
+}
+
 func TestWriteCctPatterns_Deduplication(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, ".claude", "lessons"), 0755)

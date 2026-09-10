@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/setup/templates"
 )
 
@@ -22,10 +23,10 @@ const (
 	// .claude/plugin.json.
 	UninstallTemplates
 
-	// UninstallAll additionally removes .compound-agent/ runtime state and
+	// UninstallAll additionally removes known .compound-agent/ runtime state and
 	// strips compound-agent marker blocks from AGENTS.md, .claude/CLAUDE.md,
-	// root .gitignore, and .claude/.gitignore. NEVER touches .claude/lessons/
-	// or .claude/compound-agent.json (user-owned data/config).
+	// root .gitignore, and .claude/.gitignore. NEVER touches either lessons
+	// directory or .claude/compound-agent.json (user-owned data/config).
 	UninstallAll
 )
 
@@ -38,14 +39,14 @@ type UninstallOptions struct {
 type UninstallResult struct {
 	HooksRemoved     bool
 	TemplatesRemoved []string // compound/ template paths removed
-	RuntimeRemoved   bool     // .compound-agent/ removed
+	RuntimeRemoved   bool     // known .compound-agent runtime entries removed
 	MarkersStripped  []string // files from which compound-agent blocks were stripped
 	Empty            bool     // true when nothing was found to uninstall
 }
 
 // Uninstall reverses the effect of InitRepo for the selected mode.
-// Lessons data (.claude/lessons/) and user config (.claude/compound-agent.json)
-// are ALWAYS preserved.
+// Lessons data in canonical and legacy locations, plus the user config at
+// .claude/compound-agent.json, are ALWAYS preserved.
 func Uninstall(repoRoot string, opts UninstallOptions) (*UninstallResult, error) {
 	result := &UninstallResult{}
 
@@ -73,16 +74,49 @@ func Uninstall(repoRoot string, opts UninstallOptions) (*UninstallResult, error)
 // uninstallHooks removes the managed compound-agent hooks from settings.json.
 func uninstallHooks(repoRoot string, result *UninstallResult) error {
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
-	settings, err := ReadClaudeSettings(settingsPath)
+	settingsExists, err := layout.SafePathExists(repoRoot, settingsPath)
 	if err != nil {
-		return fmt.Errorf("read settings: %w", err)
+		return fmt.Errorf("inspect settings: %w", err)
 	}
-	if RemoveAllHooks(settings) {
-		if err := WriteClaudeSettings(settingsPath, settings); err != nil {
-			return fmt.Errorf("write settings: %w", err)
+	if settingsExists {
+		settings, err := ReadClaudeSettings(settingsPath)
+		if err != nil {
+			return fmt.Errorf("read settings: %w", err)
 		}
-		result.HooksRemoved = true
+		if RemoveAllHooks(settings) {
+			if err := WriteClaudeSettings(settingsPath, settings); err != nil {
+				return fmt.Errorf("write settings: %w", err)
+			}
+			result.HooksRemoved = true
+		}
 	}
+	codexHooks := filepath.Join(repoRoot, ".codex", "hooks.json")
+	exists, err := layout.SafePathExists(repoRoot, codexHooks)
+	if err != nil {
+		return fmt.Errorf("inspect .codex/hooks.json: %w", err)
+	}
+	if !exists {
+		return nil
+	}
+	existing, err := os.ReadFile(codexHooks)
+	if err != nil {
+		return fmt.Errorf("read .codex/hooks.json: %w", err)
+	}
+	content, changed, deleteFile, err := removeManagedCodexHooks(existing)
+	if err != nil {
+		return fmt.Errorf("remove managed Codex hooks: %w", err)
+	}
+	if !changed {
+		return nil
+	}
+	if deleteFile {
+		if _, err := removeIfPresent(codexHooks); err != nil {
+			return fmt.Errorf("remove .codex/hooks.json: %w", err)
+		}
+	} else if err := writeFileAtomic(codexHooks, content, 0o644); err != nil {
+		return fmt.Errorf("write .codex/hooks.json: %w", err)
+	}
+	result.HooksRemoved = true
 	return nil
 }
 
@@ -97,23 +131,52 @@ func uninstallTemplates(repoRoot string, result *UninstallResult) error {
 	result.TemplatesRemoved = removed
 
 	pluginPath := filepath.Join(repoRoot, ".claude", "plugin.json")
-	existed, err := removeIfPresent(pluginPath)
+	exists, err := layout.SafePathExists(repoRoot, pluginPath)
+	if err != nil {
+		return fmt.Errorf("inspect .claude/plugin.json: %w", err)
+	}
+	existed := false
+	if exists {
+		existed, err = removeIfPresent(pluginPath)
+	}
 	if err != nil {
 		return fmt.Errorf("remove .claude/plugin.json: %w", err)
 	}
 	if existed {
 		result.TemplatesRemoved = append(result.TemplatesRemoved, ".claude/plugin.json")
 	}
+	return uninstallCodexTemplates(repoRoot, result)
+}
+
+func uninstallCodexTemplates(repoRoot string, result *UninstallResult) error {
+	files := codexTemplateFiles(ProfileWorkflow)
+	for _, rel := range sortedCodexTemplatePaths(files) {
+		expected := files[rel]
+		removed, err := removeVerifiedCodexTemplate(repoRoot, rel, expected)
+		if err != nil {
+			return fmt.Errorf("remove %s: %w", rel, err)
+		}
+		if removed {
+			result.TemplatesRemoved = append(result.TemplatesRemoved, rel)
+		}
+	}
 	return nil
 }
 
-// uninstallRuntimeAndMarkers removes .compound-agent/ and strips managed
-// marker blocks from AGENTS.md, CLAUDE.md, and gitignore files.
+// uninstallRuntimeAndMarkers removes known runtime/cache entries while
+// preserving durable lessons, then strips managed marker blocks.
 func uninstallRuntimeAndMarkers(repoRoot string, result *UninstallResult) error {
-	runtimeDir := filepath.Join(repoRoot, ArtifactRoot)
-	if info, err := os.Stat(runtimeDir); err == nil && info.IsDir() {
-		if err := os.RemoveAll(runtimeDir); err != nil {
-			return fmt.Errorf("remove %s: %w", runtimeDir, err)
+	for _, rel := range neutralRuntimePaths() {
+		path := filepath.Join(repoRoot, rel)
+		exists, err := layout.SafePathExists(repoRoot, path)
+		if err != nil {
+			return fmt.Errorf("inspect runtime path %s: %w", path, err)
+		}
+		if !exists {
+			continue
+		}
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf("remove runtime path %s: %w", path, err)
 		}
 		result.RuntimeRemoved = true
 	}
@@ -143,7 +206,18 @@ func PlanUninstall(repoRoot string, opts UninstallOptions) []string {
 // than per-type because users care about "are hooks installed" more than
 // "which hook types are installed".
 func planHooks(repoRoot string) []string {
+	codexHooks := filepath.Join(repoRoot, ".codex", "hooks.json")
+	if exists, err := layout.SafePathExists(repoRoot, codexHooks); err == nil && exists {
+		if data, readErr := os.ReadFile(codexHooks); readErr == nil {
+			if _, changed, _, parseErr := removeManagedCodexHooks(data); parseErr == nil && changed {
+				return []string{"managed hooks in .codex/hooks.json"}
+			}
+		}
+	}
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
+	if exists, err := layout.SafePathExists(repoRoot, settingsPath); err != nil || !exists {
+		return nil
+	}
 	settings, err := ReadClaudeSettings(settingsPath)
 	if err != nil {
 		return nil
@@ -168,12 +242,19 @@ func planHooks(repoRoot string) []string {
 func planTemplates(repoRoot string) []string {
 	var plan []string
 	for _, rel := range templateDirsToRemove() {
-		if _, err := os.Stat(filepath.Join(repoRoot, rel)); err == nil {
+		if exists, err := layout.SafePathExists(repoRoot, filepath.Join(repoRoot, rel)); err == nil && exists {
 			plan = append(plan, rel+"/")
 		}
 	}
-	if _, err := os.Stat(filepath.Join(repoRoot, ".claude", "plugin.json")); err == nil {
+	if exists, err := layout.SafePathExists(repoRoot, filepath.Join(repoRoot, ".claude", "plugin.json")); err == nil && exists {
 		plan = append(plan, ".claude/plugin.json")
+	}
+	files := codexTemplateFiles(ProfileWorkflow)
+	for _, rel := range sortedCodexTemplatePaths(files) {
+		expected := files[rel]
+		if isVerifiedCodexTemplate(repoRoot, rel, expected) {
+			plan = append(plan, rel)
+		}
 	}
 	return plan
 }
@@ -181,11 +262,16 @@ func planTemplates(repoRoot string) []string {
 // planRuntimeAndMarkers lists runtime dir + files with managed marker blocks.
 func planRuntimeAndMarkers(repoRoot string) []string {
 	var plan []string
-	if _, err := os.Stat(filepath.Join(repoRoot, ArtifactRoot)); err == nil {
-		plan = append(plan, ArtifactRoot+"/ (runtime state)")
+	for _, rel := range neutralRuntimePaths() {
+		if exists, err := layout.SafePathExists(repoRoot, filepath.Join(repoRoot, rel)); err == nil && exists {
+			plan = append(plan, rel+" (runtime/cache state)")
+		}
 	}
 	for _, f := range markerFiles() {
 		path := filepath.Join(repoRoot, f)
+		if exists, safeErr := layout.SafePathExists(repoRoot, path); safeErr != nil || !exists {
+			continue
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -195,6 +281,18 @@ func planRuntimeAndMarkers(repoRoot string) []string {
 		}
 	}
 	return plan
+}
+
+func neutralRuntimePaths() []string {
+	return []string{
+		filepath.Join(ArtifactRoot, ".cache"),
+		filepath.Join(ArtifactRoot, ArtifactLogDir),
+		filepath.Join(ArtifactRoot, "infinity-loop.sh"),
+		filepath.Join(ArtifactRoot, "polish-loop.sh"),
+		filepath.Join(ArtifactRoot, ".ca-phase-state.json"),
+		filepath.Join(ArtifactRoot, ".ca-failure-state.json"),
+		filepath.Join(ArtifactRoot, ".ca-read-state.json"),
+	}
 }
 
 // --- helpers ---
@@ -212,9 +310,16 @@ func removeTemplateDirs(repoRoot string) ([]string, error) {
 	var removed []string
 	for _, rel := range templateDirsToRemove() {
 		full := filepath.Join(repoRoot, rel)
+		exists, err := layout.SafePathExists(repoRoot, full)
+		if err != nil {
+			return removed, fmt.Errorf("inspect %s: %w", rel, err)
+		}
+		if !exists {
+			continue
+		}
 		info, err := os.Stat(full)
 		if err != nil {
-			continue
+			return removed, fmt.Errorf("inspect %s: %w", rel, err)
 		}
 		if !info.IsDir() {
 			continue
@@ -261,6 +366,13 @@ func stripAllMarkers(repoRoot string) ([]string, error) {
 	var stripped []string
 	for _, rel := range markerFiles() {
 		path := filepath.Join(repoRoot, rel)
+		exists, safeErr := layout.SafePathExists(repoRoot, path)
+		if safeErr != nil {
+			return stripped, fmt.Errorf("inspect %s: %w", rel, safeErr)
+		}
+		if !exists {
+			continue
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue

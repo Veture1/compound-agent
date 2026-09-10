@@ -64,16 +64,18 @@ go/
 │   └── npmdist/                <- npm wrapper
 rust/
 └── embed-daemon/               <- Rust embedding daemon (ONNX Runtime)
+.compound-agent/
+├── lessons/
+│   ├── index.jsonl             <- Lesson source of truth (git-tracked)
+│   └── cct-patterns.jsonl      <- Synthesized CCT patterns (git-tracked)
+└── .cache/
+    └── lessons.sqlite          <- Rebuildable index (.gitignore)
 .claude/
 ├── CLAUDE.md                   <- Always-loaded project rules
 ├── compound-agent.json         <- Config
 ├── agents/                     <- Subagent definitions (TDD pipeline)
 ├── commands/                   <- Slash commands
-├── skills/compound/            <- Skill definitions (cook-it, spec-dev, plan, work, review, compound, etc.)
-└── lessons/
-    └── index.jsonl             <- Source of truth (git-tracked)
-.claude/.cache/
-    └── lessons.sqlite          <- Rebuildable index (.gitignore)
+└── skills/compound/            <- Skill definitions (cook-it, spec-dev, plan, work, review, compound, etc.)
 .codex/
 ├── config.toml                 <- Codex project configuration
 ├── hooks.json                  <- Codex-native memory hooks
@@ -377,7 +379,7 @@ Learned: [insight]. Confirm to save?
 
 ### Never Edit JSONL Directly
 
-**WARNING: NEVER directly edit `.claude/lessons/index.jsonl`.**
+**WARNING: NEVER directly edit `.compound-agent/lessons/index.jsonl`.**
 
 Direct edits bypass schema validation, embedding sync, and SQLite index updates. Always use:
 1. `ca learn` CLI
@@ -406,11 +408,19 @@ Run `ca init` in a project root to configure:
 - `.claude/skills/compound/` - Workflow skills (cook-it, spec-dev, plan, work, review, compound)
 - Pre-commit hook - Capture reminder
 
-This repository checks in its native `.codex/` configuration and `.agents/skills/`
-workflows so a trusted Codex session can discover them without translating Claude slash
-commands. The current `ca setup --harness codex` installer still emits the legacy
-configuration template and does not install these hooks, agents, or skills; do not run
-it over this checkout until the installer templates have been upgraded.
+For Codex, `ca setup --harness codex` installs native `.codex/hooks.json`, six
+`.codex/agents/*.toml` roles, and six `.agents/skills/*` workflows. Codex discovers
+these files directly; it does not depend on Claude commands or agents. The installer
+merges only its own hook entries, pins an absolute `ca` executable path, and refuses
+to overwrite conflicting config, agent, or skill files.
+
+Fresh repositories store lessons and synthesized CCT patterns under
+`.compound-agent/lessons/`, with rebuildable indexes under `.compound-agent/.cache/`.
+Existing `.claude/lessons/` data remains readable for compatibility and is migrated
+byte-for-byte by setup when the neutral store is absent. If both stores exist, setup
+fails before installing assets so the user can reconcile the split rather than losing
+or silently choosing data. Uninstall removes generated integration and runtime/cache
+artifacts, but preserves lesson and pattern JSONL in both locations.
 
 ---
 

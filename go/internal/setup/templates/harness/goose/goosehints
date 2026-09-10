@@ -24,7 +24,7 @@ Display the results before proceeding. Past mistakes repeat when search is skipp
 
 Run `ca learn` AFTER a user corrects you, after a test fail -> fix -> pass cycle,
 or when you discover project-specific knowledge. Never edit
-`.claude/lessons/index.jsonl` directly.
+`.compound-agent/lessons/index.jsonl` directly.
 
 ## Phase Gates
 

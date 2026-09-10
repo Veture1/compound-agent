@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 )
 
 // TombstoneThreshold is the number of tombstones that triggers compaction.
@@ -23,7 +25,10 @@ type CompactResult struct {
 
 // CountTombstones counts deleted:true records in the JSONL file.
 func CountTombstones(repoRoot string) (int, error) {
-	path := filepath.Join(repoRoot, LessonsPath)
+	path, err := layout.ResolveLessonsPath(repoRoot)
+	if err != nil {
+		return 0, fmt.Errorf("resolve lessons path: %w", err)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -68,8 +73,11 @@ func NeedsCompaction(repoRoot string) (bool, error) {
 // Compact rewrites the JSONL file, removing tombstones and invalid records.
 // Uses last-write-wins deduplication by ID.
 func Compact(repoRoot string) (CompactResult, error) {
-	path := filepath.Join(repoRoot, LessonsPath)
 	var result CompactResult
+	path, err := layout.ResolveLessonsPath(repoRoot)
+	if err != nil {
+		return result, fmt.Errorf("resolve lessons path: %w", err)
+	}
 
 	f, err := os.Open(path)
 	if err != nil {

@@ -169,11 +169,11 @@ func TestMigration_V6toV7_NewSchemaHasPatternColumns(t *testing.T) {
 
 // TestMigration_V6toV7_JSONLSourceOfTruthPreserved verifies that the JSONL file (source
 // of truth) is completely untouched by a DB schema rebuild. The SQLite DB is a cache;
-// lessons persist in .claude/lessons/index.jsonl.
+// lessons persist in .compound-agent/lessons/index.jsonl.
 func TestMigration_V6toV7_JSONLSourceOfTruthPreserved(t *testing.T) {
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, ".claude", ".cache", "lessons.sqlite")
-	jsonlPath := filepath.Join(dir, ".claude", "lessons", "index.jsonl")
+	dbPath := filepath.Join(dir, ".compound-agent", ".cache", "lessons.sqlite")
+	jsonlPath := filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")
 
 	// Create JSONL source of truth with 110 lessons
 	if err := os.MkdirAll(filepath.Dir(jsonlPath), 0o755); err != nil {

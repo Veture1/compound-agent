@@ -10,7 +10,7 @@ phase: compound
 Extract and store lessons learned during the cycle, and update project documentation. This is what makes the system compound -- each session leaves the next one better equipped.
 
 **CRITICAL**: Store all lessons via `ca learn` -- NOT via MEMORY.md, NOT via markdown files.
-Lessons go to `.claude/lessons/index.jsonl` through the CLI. MEMORY.md is a different system and MUST NOT be used for compounding.
+Lessons go to `.compound-agent/lessons/index.jsonl` through the CLI. MEMORY.md is a different system and MUST NOT be used for compounding.
 
 ## Methodology
 1. Review what happened during this cycle (git diff, test results, plan context)
@@ -29,7 +29,7 @@ Lessons go to `.claude/lessons/index.jsonl` through the CLI. MEMORY.md is a diff
 10. Store via `ca learn` with supersedes/related links where applicable.
    At minimum, capture 1 lesson per significant decision made during this cycle
 11. **Lint graduation**: Spawn the `lint-classifier` subagent (`.claude/agents/compound/lint-classifier.md`). Pass it the list of newly captured insights from step 10 via SendMessage (each with id, insight text, and severity). The subagent classifies each as LINTABLE, PARTIAL, or NOT_LINTABLE. For LINTABLE + HIGH confidence items, it detects the project's linter and creates beads tasks under a "Linting Improvement" epic. All insights remain stored as lessons regardless of classification.
-12. Delegate to the `compounding` subagent to run synthesis: cluster accumulated lessons by similarity and write CCT patterns to `.claude/lessons/cct-patterns.jsonl`
+12. Delegate to the `compounding` subagent to run synthesis: cluster accumulated lessons by similarity and write CCT patterns to `.compound-agent/lessons/cct-patterns.jsonl`
 13. Update outdated docs and deprecate superseded ADRs (set status to `deprecated`)
 
 ## Docs Integration

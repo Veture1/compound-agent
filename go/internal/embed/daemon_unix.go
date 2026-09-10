@@ -7,13 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 )
 
 // EnsureDaemon ensures the daemon is running and returns a connected client.
 // Uses flock to prevent concurrent daemon starts (H1).
 func EnsureDaemon(repoRoot, modelPath, tokenizerPath string) (*Client, error) {
-	sockPath := SocketPath(repoRoot)
+	sockPath, err := ResolveSocketPath(repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("resolve daemon socket: %w", err)
+	}
 	pidPath := PIDPath(sockPath)
+	for _, path := range []string{pidPath, LockPath(sockPath)} {
+		if _, err := layout.SafePathExists(repoRoot, path); err != nil {
+			return nil, fmt.Errorf("inspect daemon cache path %s: %w", path, err)
+		}
+	}
 
 	// Fast path: try connecting to existing daemon without locking
 	if IsDaemonRunning(pidPath) {

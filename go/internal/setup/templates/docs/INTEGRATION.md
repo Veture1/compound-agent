@@ -14,7 +14,7 @@ Deep integration topics for compound-agent: memory system internals, Claude Code
 
 ### Storage format
 
-Memory items are stored as newline-delimited JSON in `.claude/lessons/index.jsonl`. Each line is a complete JSON object:
+Memory items are stored as newline-delimited JSON in `.compound-agent/lessons/index.jsonl`. Each line is a complete JSON object:
 
 ```json
 {"id":"L-abc123","type":"lesson","trigger":"Shell injection via execSync","insight":"Use execFileSync with array args","tags":["security"],"source":"manual","context":{"tool":"cli","intent":"manual learning"},"created":"2026-02-15T10:00:00Z","confirmed":true,"severity":"high","supersedes":[],"related":[]}
@@ -22,7 +22,7 @@ Memory items are stored as newline-delimited JSON in `.claude/lessons/index.json
 
 ### Indexing
 
-The SQLite index at `.claude/.cache/lessons.sqlite` provides:
+The SQLite index at `.compound-agent/.cache/lessons.sqlite` provides:
 
 - **FTS5 full-text search** for keyword queries (`ca search`)
 - **Embedding cache** for vector similarity (avoids re-computing embeddings)

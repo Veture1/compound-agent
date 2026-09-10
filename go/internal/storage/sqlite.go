@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	_ "modernc.org/sqlite" // Pure-Go SQLite driver (CGO_ENABLED=0)
 )
 
@@ -14,7 +15,7 @@ import (
 const SchemaVersion = 7
 
 // DBPath is the relative path to the SQLite database from repo root.
-const DBPath = ".claude/.cache/lessons.sqlite"
+const DBPath = layout.CanonicalCacheDir + "/lessons.sqlite"
 
 const schemaDDL = `
   CREATE TABLE IF NOT EXISTS lessons (
@@ -122,7 +123,23 @@ func OpenDB(path string) (*sql.DB, error) {
 
 // OpenRepoDB opens the standard lessons.sqlite for a given repo root.
 func OpenRepoDB(repoRoot string) (*sql.DB, error) {
-	return OpenDB(filepath.Join(repoRoot, DBPath))
+	path, err := layout.ResolveCachePath(repoRoot, "lessons.sqlite")
+	if err != nil {
+		return nil, fmt.Errorf("resolve lessons database path: %w", err)
+	}
+	if err := validateSQLiteSidecars(repoRoot, path); err != nil {
+		return nil, err
+	}
+	return OpenDB(path)
+}
+
+func validateSQLiteSidecars(repoRoot, path string) error {
+	for _, suffix := range []string{".lock", "-wal", "-shm", "-journal"} {
+		if _, err := layout.SafePathExists(repoRoot, path+suffix); err != nil {
+			return fmt.Errorf("inspect database sidecar %s: %w", path+suffix, err)
+		}
+	}
+	return nil
 }
 
 // needsRebuild checks if an existing DB has a mismatched schema version.

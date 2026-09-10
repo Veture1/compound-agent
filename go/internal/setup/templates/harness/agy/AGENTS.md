@@ -31,7 +31,7 @@ is skipped.
 
 Run `ca learn "insight"` AFTER a user corrects you, after a test fail -> fix -> pass
 cycle, or when you discover project-specific knowledge. Never edit
-`.claude/lessons/index.jsonl` directly.
+`.compound-agent/lessons/index.jsonl` directly.
 
 ### Phase Gates
 

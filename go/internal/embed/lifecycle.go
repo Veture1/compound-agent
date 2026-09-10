@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 )
 
 // ErrNotSupported is returned when the embed daemon cannot run on the current platform.
@@ -26,7 +28,13 @@ const (
 
 // SocketPath returns the embed daemon socket path for a repo root.
 func SocketPath(repoRoot string) string {
-	return filepath.Join(repoRoot, ".claude", ".cache", "embed-daemon.sock")
+	return filepath.Join(repoRoot, filepath.FromSlash(layout.CanonicalCacheDir), "embed-daemon.sock")
+}
+
+// ResolveSocketPath returns the daemon socket path after rejecting symbolic
+// links in the repository-local cache path.
+func ResolveSocketPath(repoRoot string) (string, error) {
+	return layout.ResolveCachePath(repoRoot, "embed-daemon.sock")
 }
 
 // PIDPath returns the PID file path for a socket path.
@@ -90,15 +98,24 @@ func findDaemonBinary() (string, error) {
 // FindModelFiles searches known locations for the ONNX model and tokenizer.
 // Returns empty strings if not found.
 func FindModelFiles(repoRoot string) (modelPath, tokenizerPath string) {
-	candidates := []struct {
+	candidates := make([]struct {
 		model     string
 		tokenizer string
-	}{
-		// Location 1: .claude/.cache/model (after download-model) — preferred
-		{filepath.Join(repoRoot, ".claude", ".cache", "model", "model_quantized.onnx"), filepath.Join(repoRoot, ".claude", ".cache", "model", "tokenizer.json")},
-		// Location 2: Next to the Go binary
-		{findNextToBinary("model_quantized.onnx"), findNextToBinary("tokenizer.json")},
+	}, 0, 4)
+	// Location 1: .compound-agent/.cache/model (after download-model) — preferred.
+	neutralModel, modelErr := layout.ResolveCachePath(repoRoot, "model", "model_quantized.onnx")
+	neutralTokenizer, tokenizerErr := layout.ResolveCachePath(repoRoot, "model", "tokenizer.json")
+	if modelErr == nil && tokenizerErr == nil {
+		candidates = append(candidates, struct {
+			model     string
+			tokenizer string
+		}{neutralModel, neutralTokenizer})
 	}
+	// Location 2: Next to the Go binary.
+	candidates = append(candidates, struct {
+		model     string
+		tokenizer string
+	}{findNextToBinary("model_quantized.onnx"), findNextToBinary("tokenizer.json")})
 
 	// Location 3: HuggingFace transformers cache — npm/yarn (flat node_modules)
 	hfDirect := filepath.Join(repoRoot, "node_modules",
@@ -146,7 +163,7 @@ func findNextToBinary(filename string) string {
 
 // ModelDownloadDir returns the directory where model files are downloaded.
 func ModelDownloadDir(repoRoot string) string {
-	return filepath.Join(repoRoot, ".claude", ".cache", "model")
+	return filepath.Join(repoRoot, filepath.FromSlash(layout.CanonicalCacheDir), "model")
 }
 
 // HuggingFace model URLs for nomic-embed-text-v1.5.
@@ -165,9 +182,18 @@ type DownloadResult struct {
 // DownloadModel downloads the ONNX model and tokenizer to the cache directory.
 // Returns immediately if files already exist.
 func DownloadModel(repoRoot string, progress func(string)) (*DownloadResult, error) {
-	dir := ModelDownloadDir(repoRoot)
-	modelPath := filepath.Join(dir, "model_quantized.onnx")
-	tokenizerPath := filepath.Join(dir, "tokenizer.json")
+	dir, err := layout.ResolveCachePath(repoRoot, "model")
+	if err != nil {
+		return nil, fmt.Errorf("resolve model cache directory: %w", err)
+	}
+	modelPath, err := layout.ResolveCachePath(repoRoot, "model", "model_quantized.onnx")
+	if err != nil {
+		return nil, fmt.Errorf("resolve model path: %w", err)
+	}
+	tokenizerPath, err := layout.ResolveCachePath(repoRoot, "model", "tokenizer.json")
+	if err != nil {
+		return nil, fmt.Errorf("resolve tokenizer path: %w", err)
+	}
 
 	// Check if already downloaded
 	_, modelErr := os.Stat(modelPath)

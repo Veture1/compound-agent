@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 	"github.com/nathandelacretaz/compound-agent/internal/retrieval"
 	"github.com/nathandelacretaz/compound-agent/internal/storage"
@@ -216,7 +217,10 @@ func collectStats(repoRoot string, items []memory.Item, tombstones, skippedCount
 		}
 	}
 
-	s.jsonlSize = fileSize(filepath.Join(repoRoot, memory.LessonsPath))
+	lessonsPath, err := layout.ResolveLessonsPath(repoRoot)
+	if err == nil {
+		s.jsonlSize = fileSize(lessonsPath)
+	}
 	s.sqliteSize = fileSize(filepath.Join(repoRoot, storage.DBPath))
 	return s
 }
@@ -463,7 +467,7 @@ const trustLanguage = `# Compound Agent Active
 ## Core Constraints
 
 **Default**: Use CLI commands for lesson management
-**Prohibited**: NEVER edit .claude/lessons/ files directly
+**Prohibited**: NEVER edit .compound-agent/lessons/ files directly
 
 **Default**: Propose lessons freely after corrections
 **Prohibited**: NEVER propose without quality gate (novel + specific; prefer actionable)

@@ -12,7 +12,7 @@ Inject mistake-derived test requirements into the TDD pipeline. Runs between inv
 invariant-designer -> **CCT Subagent** -> test-first-enforcer
 
 ## Instructions
-1. Read CCT patterns from `.claude/lessons/cct-patterns.jsonl`
+1. Read CCT patterns from `.compound-agent/lessons/cct-patterns.jsonl`
 2. Read the current task description and changed files
 3. Match patterns against the current task:
    - Compare task domain, file paths, and error categories

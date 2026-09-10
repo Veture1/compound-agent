@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 )
 
@@ -299,7 +300,10 @@ func TestRebuildIndex_HandlesDeletedItems(t *testing.T) {
 	memory.AppendItem(dir, item)
 
 	// Append tombstone
-	path := filepath.Join(dir, memory.LessonsPath)
+	path, err := layout.ResolveLessonsPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	f.WriteString(`{"id":"L001","deleted":true,"deletedAt":"2026-03-21T00:00:00Z"}` + "\n")
 	f.Close()

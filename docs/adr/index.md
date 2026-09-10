@@ -10,6 +10,7 @@ Architectural Decision Records capture key design decisions and their rationale.
 | [ADR-002](ADR-002-local-embeddings.md) | node-llama-cpp for local embeddings | Accepted |
 | [ADR-003](ADR-003-zod-schema-validation.md) | Zod for schema validation | Accepted |
 | [ADR-004](ADR-004-hybrid-search.md) | Hybrid search (keyword + vector) | Accepted |
+| [ADR-005](ADR-005-harness-neutral-project-storage.md) | Harness-neutral project storage | Accepted |
 | [TEMPLATE.md](TEMPLATE.md) | Template for creating new ADRs | -- |
 
 ## When to Read

@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 )
 
 // KnowledgeSchemaVersion is the current knowledge schema version for migration detection.
 const KnowledgeSchemaVersion = 3
 
 // KnowledgeDBPath is the relative path from repo root.
-const KnowledgeDBPath = ".claude/.cache/knowledge.sqlite"
+const KnowledgeDBPath = layout.CanonicalCacheDir + "/knowledge.sqlite"
 
 const knowledgeSchemaDDL = `
   CREATE TABLE IF NOT EXISTS chunks (
@@ -168,7 +170,14 @@ func initKnowledgeSchema(db *sql.DB) (*sql.DB, error) {
 
 // OpenRepoKnowledgeDB opens the standard knowledge.sqlite for a repo.
 func OpenRepoKnowledgeDB(repoRoot string) (*sql.DB, error) {
-	return OpenKnowledgeDB(filepath.Join(repoRoot, KnowledgeDBPath))
+	path, err := layout.ResolveCachePath(repoRoot, "knowledge.sqlite")
+	if err != nil {
+		return nil, fmt.Errorf("resolve knowledge database path: %w", err)
+	}
+	if err := validateSQLiteSidecars(repoRoot, path); err != nil {
+		return nil, err
+	}
+	return OpenKnowledgeDB(path)
 }
 
 func knowledgeNeedsRebuild(path string) bool {

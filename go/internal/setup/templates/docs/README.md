@@ -12,12 +12,12 @@ A learning system for Claude Code that captures, indexes, and retrieves lessons 
 
 ## What is compound-agent?
 
-Compound-agent is a Go CLI that integrates with Claude Code. When Claude makes a mistake and gets corrected, or discovers a useful pattern, that knowledge is stored as a **memory item** in `.claude/lessons/index.jsonl`. Future sessions search this memory before planning and implementing.
+Compound-agent is a Go CLI that integrates with coding-agent harnesses. When an agent makes a mistake and gets corrected, or discovers a useful pattern, that knowledge is stored as a **memory item** in `.compound-agent/lessons/index.jsonl`. Future sessions search this memory before planning and implementing.
 
 The system uses:
 
-- **JSONL storage** (`.claude/lessons/index.jsonl`) as the git-tracked source of truth
-- **SQLite + FTS5** (`.claude/.cache/lessons.sqlite`) as a rebuildable search index
+- **JSONL storage** (`.compound-agent/lessons/index.jsonl`) as the git-tracked source of truth
+- **SQLite + FTS5** (`.compound-agent/.cache/lessons.sqlite`) as a rebuildable search index
 - **Semantic embeddings** (ca-embed Rust daemon with local model) for vector similarity search
 - **Claude Code hooks** to inject memory at session start, before compaction, and on tool failures
 
@@ -45,7 +45,7 @@ ca doctor
 
 ### What `init` does
 
-1. Creates `.claude/lessons/` directory and empty `index.jsonl`
+1. Creates `.compound-agent/lessons/` directory and empty `index.jsonl`
 2. Updates `AGENTS.md` with a compound-agent section
 3. Adds a reference to `.claude/CLAUDE.md`
 4. Creates `.claude/plugin.json` manifest

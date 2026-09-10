@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ca setup --harness codex` now installs native Codex hooks, six custom agent
+  roles, and six Compound workflow skills with profile, skip-flag, binary-path,
+  collision-safe reconciliation, confirmed profile pruning, and uninstall
+  support. Shared `hooks.json` entries are merged and selectively removed;
+  existing config, agent, or skill collisions are never overwritten.
+
+### Changed
+
+- Project memory is harness-neutral: authoritative JSONL now lives under
+  `.compound-agent/lessons/` and rebuildable caches under
+  `.compound-agent/.cache/`. Existing `.claude/lessons/` stores remain readable
+  before setup and are migrated byte-for-byte; dual-store conflicts fail closed.
+  Managed storage and Codex paths reject symlink traversal outside the repository.
+
 ## [2.12.1] - 2026-06-15
 
 Patch release addressing two issues found by an external codex review of 2.12.0.

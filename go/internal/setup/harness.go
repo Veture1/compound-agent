@@ -1,12 +1,13 @@
 package setup
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/nathandelacretaz/compound-agent/internal/build"
 	"github.com/nathandelacretaz/compound-agent/internal/setup/templates"
 	"github.com/nathandelacretaz/compound-agent/internal/util"
 )
@@ -153,19 +154,127 @@ func substituteReviewModel(body, provider, model string) string {
 	return strings.ReplaceAll(body, "{{REVIEW_MODEL}}", model)
 }
 
-// installCodex installs the Codex target: AGENTS.md (shared lesson-capture
-// interface) plus a Codex config.toml. Idempotent.
-func installCodex(repoRoot string, result *InitResult) error {
-	if _, err := UpdateAgentsMd(repoRoot); err != nil {
-		return fmt.Errorf("update AGENTS.md: %w", err)
+// installCodex installs Codex-native hooks and templates. The minimal profile
+// installs the shared AGENTS.md interface and project config; workflow and full
+// additionally install the native agent fleet and Compound skills. Hooks are
+// controlled independently by SkipHooks. Existing shared hooks are merged;
+// filename collisions for templates fail closed instead of overwriting user
+// configuration.
+func installCodex(repoRoot string, opts InitOptions, result *InitResult) error {
+	if !opts.SkipTemplates {
+		if opts.Profile == ProfileMinimal && opts.ConfirmPrune {
+			if err := pruneCodexWorkflow(repoRoot, result); err != nil {
+				return err
+			}
+		}
+		if err := installCodexBaseTemplates(repoRoot, result); err != nil {
+			return err
+		}
+		if profileIncludes(ProfileWorkflow, opts.Profile) {
+			if err := installCodexWorkflowTemplates(repoRoot, result); err != nil {
+				return err
+			}
+		}
 	}
 
-	codexDir := filepath.Join(repoRoot, ".codex")
-	if err := os.MkdirAll(codexDir, 0755); err != nil {
-		return fmt.Errorf("mkdir .codex: %w", err)
+	if !opts.SkipHooks {
+		if err := installCodexHooks(repoRoot, opts.BinaryPath, result); err != nil {
+			return err
+		}
 	}
-	cfg := strings.ReplaceAll(templates.CodexConfig(), "{{VERSION}}", build.Version)
-	return reconcileHarnessFile(filepath.Join(codexDir, "config.toml"), cfg, result)
+	return nil
+}
+
+func installCodexBaseTemplates(repoRoot string, result *InitResult) error {
+	updated, err := UpdateAgentsMd(repoRoot)
+	if err != nil {
+		return fmt.Errorf("update AGENTS.md: %w", err)
+	}
+	result.AgentsMdUpdated = result.AgentsMdUpdated || updated
+
+	rel := filepath.Join(".codex", "config.toml")
+	created, err := writeCodexTemplate(repoRoot, rel, templates.CodexConfig())
+	if err != nil {
+		return fmt.Errorf("install Codex config: %w", err)
+	}
+	if created {
+		result.FilesCreated = append(result.FilesCreated, filepath.Join(repoRoot, rel))
+	}
+	return nil
+}
+
+func installCodexWorkflowTemplates(repoRoot string, result *InitResult) error {
+	for name, content := range templates.CodexAgentTemplates() {
+		rel := filepath.Join(".codex", "agents", name)
+		created, err := writeCodexTemplate(repoRoot, rel, content)
+		if err != nil {
+			return fmt.Errorf("install Codex agent %s: %w", name, err)
+		}
+		if created {
+			result.AgentsInstalled++
+		}
+	}
+
+	for name, content := range templates.CodexSkillTemplates() {
+		rel := filepath.Join(".agents", "skills", name, "SKILL.md")
+		created, err := writeCodexTemplate(repoRoot, rel, content)
+		if err != nil {
+			return fmt.Errorf("install Codex skill %s: %w", name, err)
+		}
+		if created {
+			result.SkillsInstalled++
+		}
+	}
+	return nil
+}
+
+//nolint:cyclop // Hook installation handles shared-file create, merge, and no-op paths.
+func installCodexHooks(repoRoot, binaryPath string, result *InitResult) error {
+	hooks := renderCodexHooks(binaryPath)
+	hooksPath := filepath.Join(repoRoot, ".codex", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(hooksPath), 0755); err != nil {
+		return fmt.Errorf("mkdir Codex hooks dir: %w", err)
+	}
+	existing, err := os.ReadFile(hooksPath)
+	created := errors.Is(err, os.ErrNotExist)
+	if err != nil && !created {
+		return fmt.Errorf("read Codex hooks.json: %w", err)
+	}
+	updated := false
+	var content []byte
+	if created {
+		content, _, err = mergeCodexHooks([]byte("{}"), hooks)
+		if err != nil {
+			return fmt.Errorf("render Codex hooks.json: %w", err)
+		}
+	} else {
+		content, updated, err = mergeCodexHooks(existing, hooks)
+		if err != nil {
+			return fmt.Errorf("merge Codex hooks.json: %w", err)
+		}
+	}
+	if created || updated {
+		if err := writeFileAtomic(hooksPath, content, 0o644); err != nil {
+			return fmt.Errorf("write Codex hooks.json: %w", err)
+		}
+	}
+	if created {
+		result.FilesCreated = append(result.FilesCreated, hooksPath)
+	}
+	result.HooksInstalled = true
+	result.HooksUpgraded = result.HooksUpgraded || updated
+	return nil
+}
+
+// powerShellEscape quotes a command path as a PowerShell single-quoted string.
+func powerShellEscape(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+// jsonStringContent escapes a value for interpolation inside a JSON string.
+func jsonStringContent(value string) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded[1 : len(encoded)-1])
 }
 
 // installAgy installs the agy (Antigravity CLI) target: it writes the compound

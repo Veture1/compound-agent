@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 	"github.com/nathandelacretaz/compound-agent/internal/util"
 )
@@ -299,7 +300,10 @@ func writePatternFile(filePath string, patterns []CctPattern) error {
 // WriteCctPatterns writes patterns to cct-patterns.jsonl, deduplicating by ID.
 // Existing patterns with the same ID are replaced by new ones.
 func WriteCctPatterns(repoRoot string, patterns []CctPattern) error {
-	filePath := filepath.Join(repoRoot, ".claude", "lessons", "cct-patterns.jsonl")
+	filePath, err := layout.ResolveLessonsFile(repoRoot, "cct-patterns.jsonl")
+	if err != nil {
+		return fmt.Errorf("resolve patterns path: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
 		return fmt.Errorf("create dir: %w", err)
 	}
@@ -315,7 +319,10 @@ func WriteCctPatterns(repoRoot string, patterns []CctPattern) error {
 
 // ReadCctPatterns reads patterns from cct-patterns.jsonl.
 func ReadCctPatterns(repoRoot string) ([]CctPattern, error) {
-	filePath := filepath.Join(repoRoot, ".claude", "lessons", "cct-patterns.jsonl")
+	filePath, err := layout.ResolveLessonsFile(repoRoot, "cct-patterns.jsonl")
+	if err != nil {
+		return nil, fmt.Errorf("resolve patterns path: %w", err)
+	}
 	data, err := os.ReadFile(filePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

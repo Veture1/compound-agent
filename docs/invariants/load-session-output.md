@@ -18,7 +18,9 @@ The `load-session` command loads high-severity lessons at session startup and ou
 - JSON object (with `--json` flag)
 
 **State**:
-- Reads lessons from `.claude/lessons/index.jsonl`
+- Reads lessons from the resolved project store: canonical
+  `.compound-agent/lessons/index.jsonl`, with legacy `.claude/lessons/index.jsonl`
+  fallback when the canonical store is absent
 - Filters for `type: 'full'`, `severity: 'high'`, `confirmed: true`
 - Sorts by recency (most recent first)
 - Returns up to 5 lessons (hardcoded limit)
@@ -173,7 +175,7 @@ When no high-severity lessons exist:
 - **Test**: Verify sort order respects full ISO timestamp
 
 ### E6: Corrupted Lessons File
-- **Scenario**: `.claude/lessons/index.jsonl` has malformed JSON line
+- **Scenario**: The resolved lessons `index.jsonl` has a malformed JSON line
 - **Expected**: Skip corrupted lines, show valid lessons, exit code 0
 - **Current Behavior**: `readLessons` handles via `skippedCount`
 - **Test**: Append invalid JSON, verify command still works

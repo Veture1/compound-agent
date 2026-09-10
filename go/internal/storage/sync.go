@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 )
 
@@ -52,7 +52,10 @@ func RebuildIndex(db *sql.DB, repoRoot string) error {
 	}
 
 	// Store JSONL mtime
-	mtime := getJsonlMtime(repoRoot)
+	mtime, err := getJsonlMtime(repoRoot)
+	if err != nil {
+		return fmt.Errorf("resolve JSONL mtime: %w", err)
+	}
 	if mtime > 0 {
 		if err := setLastSyncMtime(tx, mtime); err != nil {
 			return fmt.Errorf("set sync mtime: %w", err)
@@ -64,7 +67,10 @@ func RebuildIndex(db *sql.DB, repoRoot string) error {
 
 // SyncIfNeeded syncs the SQLite index if the JSONL file has changed.
 func SyncIfNeeded(db *sql.DB, repoRoot string, force bool) (bool, error) {
-	mtime := getJsonlMtime(repoRoot)
+	mtime, err := getJsonlMtime(repoRoot)
+	if err != nil {
+		return false, fmt.Errorf("resolve JSONL mtime: %w", err)
+	}
 	if mtime == 0 && !force {
 		return false, nil
 	}
@@ -119,13 +125,19 @@ func insertItem(stmt *sql.Stmt, item *memory.Item) error {
 	return err
 }
 
-func getJsonlMtime(repoRoot string) float64 {
-	path := filepath.Join(repoRoot, memory.LessonsPath)
-	info, err := os.Stat(path)
+func getJsonlMtime(repoRoot string) (float64, error) {
+	path, err := layout.ResolveLessonsPath(repoRoot)
 	if err != nil {
-		return 0
+		return 0, err
 	}
-	return float64(info.ModTime().UnixMilli())
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("stat lessons JSONL %s: %w", path, err)
+	}
+	return float64(info.ModTime().UnixMilli()), nil
 }
 
 func getLastSyncMtime(db *sql.DB) float64 {

@@ -194,7 +194,7 @@ func TestUninstallCommand_PreservesLessons(t *testing.T) {
 		t.Fatalf("seed setup: %v", err)
 	}
 	// Put a user lesson into index.jsonl
-	indexPath := filepath.Join(dir, ".claude", "lessons", "index.jsonl")
+	indexPath := filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")
 	if err := os.WriteFile(indexPath, []byte(`{"id":"user-lesson","insight":"keep me"}`+"\n"), 0644); err != nil {
 		t.Fatalf("write lesson: %v", err)
 	}
@@ -233,8 +233,11 @@ func TestUninstallCommand_AllRemovesRuntimeAndMarkers(t *testing.T) {
 		t.Fatalf("uninstall --all: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, ".compound-agent")); err == nil {
-		t.Error("--all uninstall should remove .compound-agent/")
+	if _, err := os.Stat(filepath.Join(dir, ".compound-agent", ".cache")); !os.IsNotExist(err) {
+		t.Error("--all uninstall should remove .compound-agent/.cache/")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")); err != nil {
+		t.Errorf("--all uninstall should preserve neutral lessons: %v", err)
 	}
 
 	// AGENTS.md should no longer contain the compound-agent block

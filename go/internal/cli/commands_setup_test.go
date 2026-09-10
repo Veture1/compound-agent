@@ -25,8 +25,8 @@ func TestInitCommand(t *testing.T) {
 	}
 
 	// Check directories were created
-	if _, err := os.Stat(filepath.Join(dir, ".claude", "lessons")); os.IsNotExist(err) {
-		t.Error("expected .claude/lessons/ to be created")
+	if _, err := os.Stat(filepath.Join(dir, ".compound-agent", "lessons")); os.IsNotExist(err) {
+		t.Error("expected .compound-agent/lessons/ to be created")
 	}
 
 	if !strings.Contains(out, "initialized") || !strings.Contains(out, "success") {
@@ -346,4 +346,43 @@ func TestDoctorWindowsPlatformCheck(t *testing.T) {
 	if runtime.GOOS != "windows" && hasWindowsCheck {
 		t.Error("Windows platform check should not appear on non-Windows platforms")
 	}
+}
+
+func TestDoctorChecks_AcceptCodexNativeInstall(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := setup.InitRepo(dir, setup.InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    setup.ProfileWorkflow,
+		Targets:    []setup.HarnessTarget{setup.HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex target: %v", err)
+	}
+
+	checks := runDoctorChecks(dir)
+	for _, check := range checks {
+		if check.Status == "fail" {
+			t.Errorf("Codex-native doctor check failed: %+v", check)
+		}
+	}
+	if got := checkHooks(dir); got.Status != "pass" || !strings.Contains(got.Name, "Codex") {
+		t.Errorf("Codex hooks not recognized: %+v", got)
+	}
+}
+
+func TestDoctorChecks_RejectLessonsIndexDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl"), 0o755); err != nil {
+		t.Fatalf("seed invalid lessons index: %v", err)
+	}
+
+	checks := runDoctorChecks(dir)
+	for _, check := range checks {
+		if check.Name == "Lessons index present" {
+			if check.Status != "fail" {
+				t.Fatalf("directory index reported as healthy: %+v", check)
+			}
+			return
+		}
+	}
+	t.Fatal("doctor omitted lessons index check")
 }

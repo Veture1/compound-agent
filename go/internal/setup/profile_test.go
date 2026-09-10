@@ -87,8 +87,8 @@ func TestInitRepo_ProfileMinimal_InstallsNoTemplates(t *testing.T) {
 		t.Errorf("minimal: ResearchInstalled = %d, want 0", result.ResearchInstalled)
 	}
 
-	// Minimal still installs lesson-capture skeleton: lessons dir + AGENTS.md + plugin.json
-	if _, err := os.Stat(filepath.Join(dir, ".claude", "lessons", "index.jsonl")); err != nil {
+	// Minimal still installs lesson-capture skeleton: neutral lessons + AGENTS.md + plugin.json.
+	if _, err := os.Stat(filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")); err != nil {
 		t.Errorf("minimal: lessons/index.jsonl missing: %v", err)
 	}
 	if !result.AgentsMdUpdated {

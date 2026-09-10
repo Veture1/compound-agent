@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
+	"github.com/nathandelacretaz/compound-agent/internal/storage"
 	"github.com/spf13/cobra"
 )
 
@@ -171,7 +172,7 @@ func TestRebuildCmd_Force(t *testing.T) {
 	}
 
 	// Verify SQLite file exists
-	dbPath := filepath.Join(dir, ".claude/.cache/lessons.sqlite")
+	dbPath := filepath.Join(dir, storage.DBPath)
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		t.Error("SQLite file should exist after rebuild")
 	}

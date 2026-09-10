@@ -2,7 +2,7 @@
 
 ## Overview
 
-The project was renamed from **learning-agent** to **compound-agent** in the compound-agent rename. The CLI command changed from `lna` to `ca`, MCP tools were renamed, and the internal data model evolved from "lessons" to "memory items." Your existing lesson data is fully compatible -- no data migration is needed.
+The project was renamed from **learning-agent** to **compound-agent** in the compound-agent rename. The CLI command changed from `lna` to `ca`, MCP tools were renamed, and the internal data model evolved from "lessons" to "memory items." Existing lesson data remains format-compatible. Current setup also relocates the project store from the Claude-specific `.claude/lessons/` directory to the harness-neutral `.compound-agent/lessons/` directory as described below.
 
 ## What Changed
 
@@ -51,7 +51,8 @@ ca setup
 ```
 
 This is idempotent and safe to run multiple times. It will:
-- Create/update `.claude/lessons/` directory
+- Create/update `.compound-agent/lessons/`
+- Migrate an existing `.claude/lessons/` directory byte-for-byte when the canonical store is absent
 - Update AGENTS.md with compound-agent section
 - Register Claude Code hooks in `.claude/settings.json`
 - Download the embedding model (skip with `--skip-model` if already downloaded)
@@ -86,10 +87,18 @@ All items should show `installed`.
 
 ## Data Compatibility
 
-- `.claude/lessons/index.jsonl` is fully compatible. No changes to the file format.
-- The SQLite cache (`.claude/.cache/lessons.sqlite`) rebuilds automatically on first use.
+- `.compound-agent/lessons/index.jsonl` is the canonical, git-tracked lesson store.
+- `.compound-agent/lessons/cct-patterns.jsonl` is the canonical, git-tracked CCT pattern store.
+- Existing `.claude/lessons/index.jsonl` and `cct-patterns.jsonl` files are fully compatible; setup moves the legacy directory without rewriting its contents.
+- If setup has not yet run, commands continue using the legacy store when no canonical store exists.
+- If both canonical and legacy stores exist, setup stops before installing assets. Reconcile the two JSONL stores explicitly and remove the obsolete directory before retrying; compound-agent will not guess which copy wins.
+- The SQLite cache (`.compound-agent/.cache/lessons.sqlite`) rebuilds automatically on first use. The old `.claude/.cache/` is disposable and is not migrated.
 - Existing lessons with `type: "lesson"` continue to work as-is.
 - The new `type` field supports `lesson`, `solution`, `pattern`, and `preference`. Existing lessons default to `lesson`.
+
+Uninstall preserves lesson and CCT-pattern JSONL in both `.compound-agent/lessons/`
+and `.claude/lessons/`. Generated harness integrations, cache files, and runtime state
+may be removed.
 
 ## CLI Command Mapping
 
@@ -154,7 +163,7 @@ Check `.claude/settings.json` for references to `lna` or `learning-agent`. Remov
 **SQLite cache errors after upgrade**
 Delete the cache file and let it rebuild:
 ```bash
-rm .claude/.cache/lessons.sqlite
+rm .compound-agent/.cache/lessons.sqlite
 ca rebuild
 ```
 

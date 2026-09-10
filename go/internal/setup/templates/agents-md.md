@@ -45,7 +45,7 @@ Before capturing, verify the lesson is:
 
 ### Never Edit JSONL Directly
 
-**WARNING: NEVER edit .claude/lessons/index.jsonl directly.**
+**WARNING: NEVER edit .compound-agent/lessons/index.jsonl directly.**
 
 The JSONL file requires proper ID generation, schema validation, and SQLite sync.
 Use CLI (`ca learn`) — never manual edits.

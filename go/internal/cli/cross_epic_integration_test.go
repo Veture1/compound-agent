@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nathandelacretaz/compound-agent/internal/hook"
+	"github.com/nathandelacretaz/compound-agent/internal/memory"
 	"github.com/nathandelacretaz/compound-agent/internal/setup"
 	"github.com/nathandelacretaz/compound-agent/internal/storage"
 	"github.com/nathandelacretaz/compound-agent/internal/telemetry"
@@ -198,7 +199,7 @@ func TestInfoCmd_CrossEpic_AllDataSources(t *testing.T) {
 	}
 
 	// Source 4: telemetry DB
-	cacheDir := filepath.Join(claudeDir, ".cache")
+	cacheDir := filepath.Join(dir, ".compound-agent", ".cache")
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestInfoCmd_CrossEpic_AllDataSources(t *testing.T) {
 	db.Close()
 
 	// Source 5: lessons JSONL
-	lessonsDir := filepath.Join(claudeDir, "lessons")
+	lessonsDir := filepath.Join(dir, ".compound-agent", "lessons")
 	if err := os.MkdirAll(lessonsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +262,7 @@ func TestInfoCmd_CrossEpic_AllDataSources(t *testing.T) {
 // telemetry events include the phase field (Epic 3 → Epic 2 contract).
 func TestInfoCmd_TelemetryReadsPhaseField(t *testing.T) {
 	dir := t.TempDir()
-	cacheDir := filepath.Join(dir, ".claude", ".cache")
+	cacheDir := filepath.Join(dir, ".compound-agent", ".cache")
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestUpgradePath_SetupIdempotent(t *testing.T) {
 	}
 
 	// Add JSONL lessons between runs (simulating normal usage)
-	jsonlPath := filepath.Join(dir, ".claude", "lessons", "index.jsonl")
+	jsonlPath := filepath.Join(dir, memory.LessonsPath)
 	lessonData := `{"id":"L001","type":"lesson","trigger":"test","insight":"preserve me","tags":["go"],"source":"manual","created":"2026-03-15T00:00:00Z"}` + "\n"
 	if err := os.WriteFile(jsonlPath, []byte(lessonData), 0644); err != nil {
 		t.Fatal(err)
@@ -345,8 +346,8 @@ func TestUpgradePath_SetupIdempotent(t *testing.T) {
 	// Verify directory structure is intact
 	dirs := []string{
 		filepath.Join(dir, ".claude"),
-		filepath.Join(dir, ".claude", "lessons"),
-		filepath.Join(dir, ".claude", ".cache"),
+		filepath.Join(dir, ".compound-agent", "lessons"),
+		filepath.Join(dir, ".compound-agent", ".cache"),
 		filepath.Join(dir, ".claude", "agents", "compound"),
 		filepath.Join(dir, ".claude", "commands", "compound"),
 		filepath.Join(dir, ".claude", "skills", "compound"),

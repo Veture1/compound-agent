@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/setup"
 	"github.com/nathandelacretaz/compound-agent/internal/util"
 	"github.com/spf13/cobra"
@@ -195,10 +196,25 @@ func printInitResultText(cmd *cobra.Command, result *setup.InitResult) {
 
 // printSetupResultText prints the text summary for the setup command.
 func printSetupResultText(cmd *cobra.Command, result *setup.InitResult) {
+	codexOnly := len(result.Targets) == 1 && result.Targets[0] == setup.HarnessCodex
+	claudeOnly := len(result.Targets) == 0 ||
+		(len(result.Targets) == 1 && result.Targets[0] == setup.HarnessClaude)
 	if result.HooksUpgraded {
-		cmd.Println("  Hooks: upgraded (npx → binary) in .claude/settings.json")
+		if codexOnly {
+			cmd.Println("  Hooks: updated in .codex/hooks.json")
+		} else if claudeOnly {
+			cmd.Println("  Hooks: upgraded (npx → binary) in .claude/settings.json")
+		} else {
+			cmd.Println("  Hooks: updated for selected harnesses")
+		}
 	} else if result.HooksInstalled {
-		cmd.Println("  Hooks: installed to .claude/settings.json")
+		if codexOnly {
+			cmd.Println("  Hooks: installed to .codex/hooks.json")
+		} else if claudeOnly {
+			cmd.Println("  Hooks: installed to .claude/settings.json")
+		} else {
+			cmd.Println("  Hooks: installed for selected harnesses")
+		}
 	}
 	if result.PluginUpdated {
 		cmd.Println("  Plugin: version updated in .claude/plugin.json")
@@ -560,31 +576,41 @@ func doctorCmd() *cobra.Command {
 func runDoctorChecks(repoRoot string) []doctorCheck {
 	var checks []doctorCheck
 
-	// 1. .claude/ directory exists
+	// 1. A supported harness directory exists.
 	claudeDir := filepath.Join(repoRoot, ".claude")
+	codexDir := filepath.Join(repoRoot, ".codex")
 	if _, err := os.Stat(claudeDir); err == nil {
 		checks = append(checks, doctorCheck{Name: ".claude/ directory exists", Status: "pass"})
+	} else if _, err := os.Stat(codexDir); err == nil {
+		checks = append(checks, doctorCheck{Name: ".codex/ directory exists", Status: "pass"})
 	} else {
-		checks = append(checks, doctorCheck{Name: ".claude/ directory exists", Status: "fail", Fix: "Run: ca init"})
+		checks = append(checks, doctorCheck{Name: "Harness configuration directory exists", Status: "fail", Fix: "Run: ca setup --harness <target>"})
 	}
 
 	// 2. Lessons index exists
-	indexPath := filepath.Join(repoRoot, ".claude", "lessons", "index.jsonl")
-	if _, err := os.Stat(indexPath); err == nil {
+	indexPath, indexErr := layout.ResolveLessonsPath(repoRoot)
+	var indexInfo os.FileInfo
+	if indexErr == nil {
+		indexInfo, indexErr = os.Stat(indexPath)
+	}
+	if indexErr == nil && indexInfo.Mode().IsRegular() {
 		checks = append(checks, doctorCheck{Name: "Lessons index present", Status: "pass"})
 	} else {
-		checks = append(checks, doctorCheck{Name: "Lessons index present", Status: "fail", Fix: "Run: ca init"})
+		checks = append(checks, doctorCheck{Name: "Lessons index present", Status: "fail", Fix: "Run: ca setup"})
 	}
 
 	// 3. Claude hooks configured
 	checks = append(checks, checkHooks(repoRoot))
 
 	// 4. .gitignore health
-	gitignorePath := filepath.Join(repoRoot, ".claude", ".gitignore")
-	if _, err := os.Stat(gitignorePath); err == nil {
+	rootGitignore := filepath.Join(repoRoot, ".gitignore")
+	claudeGitignore := filepath.Join(repoRoot, ".claude", ".gitignore")
+	if _, err := os.Stat(rootGitignore); err == nil {
+		checks = append(checks, doctorCheck{Name: "Harness-neutral .gitignore present", Status: "pass"})
+	} else if _, err := os.Stat(claudeGitignore); err == nil {
 		checks = append(checks, doctorCheck{Name: ".claude/.gitignore present", Status: "pass"})
 	} else {
-		checks = append(checks, doctorCheck{Name: ".claude/.gitignore present", Status: "warn", Fix: "Run: ca init"})
+		checks = append(checks, doctorCheck{Name: "Compound Agent .gitignore rules present", Status: "warn", Fix: "Run: ca setup"})
 	}
 
 	// 5. Go binary healthy (always pass since we're running)
@@ -611,6 +637,9 @@ func runDoctorChecks(repoRoot string) []doctorCheck {
 
 // checkHooks verifies Claude Code hooks are installed and healthy.
 func checkHooks(repoRoot string) doctorCheck {
+	if setup.HasCodexHooks(repoRoot) {
+		return doctorCheck{Name: "Codex hooks installed", Status: "pass"}
+	}
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
 	settings, err := setup.ReadClaudeSettings(settingsPath)
 	if err != nil || !setup.HasAllHooks(settings) {
@@ -664,10 +693,11 @@ func registerSetupCommands(rootCmd *cobra.Command) {
 //
 //	default:      remove managed hooks from settings.json only
 //	--templates:  also remove compound/ template dirs and plugin.json
-//	--all:        also remove .compound-agent/ runtime state and strip
+//	--all:        also remove .compound-agent/ runtime/cache state and strip
 //	              AGENTS.md, CLAUDE.md, and .gitignore marker blocks
 //
-// Always preserves .claude/lessons/ and .claude/compound-agent.json.
+// Always preserves .compound-agent/lessons/, legacy .claude/lessons/, and
+// .claude/compound-agent.json.
 // Requires --yes for non-interactive confirmation; otherwise prints the
 // plan, reads stdin for a y/n answer, and aborts on anything but "y".
 func uninstallCmd() *cobra.Command {
@@ -690,7 +720,7 @@ func uninstallCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&templatesOpt, "templates", false,
 		"Also remove compound/ template directories and plugin.json")
 	cmd.Flags().BoolVar(&allOpt, "all", false,
-		"Also remove .compound-agent/ runtime state and strip marker blocks from AGENTS.md/CLAUDE.md/.gitignore (implies --templates)")
+		"Also remove .compound-agent/ runtime/cache state and strip marker blocks from AGENTS.md/CLAUDE.md/.gitignore (implies --templates)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	cmd.Flags().StringVar(&repoRoot, "repo-root", "", "Repository root")
 	return cmd
@@ -729,7 +759,7 @@ func runUninstall(cmd *cobra.Command, repoRoot string, opts uninstallRunOpts) er
 	for _, item := range plan {
 		cmd.Printf("  - %s\n", item)
 	}
-	cmd.Println("[plan] Preserved: .claude/lessons/, .claude/compound-agent.json")
+	cmd.Println("[plan] Preserved: .compound-agent/lessons/, legacy .claude/lessons/, .claude/compound-agent.json")
 
 	if !opts.yes {
 		if !readConfirmation(cmd.InOrStdin(), cmd.OutOrStdout()) {
@@ -767,7 +797,7 @@ func printUninstallResult(cmd *cobra.Command, r *setup.UninstallResult) {
 		}
 	}
 	if r.RuntimeRemoved {
-		cmd.Println("[ok] Removed runtime state (.compound-agent/)")
+		cmd.Println("[ok] Removed runtime/cache state from .compound-agent/ (lessons preserved)")
 	}
 	if len(r.MarkersStripped) > 0 {
 		cmd.Println("[ok] Stripped compound-agent blocks from:")
@@ -775,7 +805,7 @@ func printUninstallResult(cmd *cobra.Command, r *setup.UninstallResult) {
 			cmd.Printf("       - %s\n", p)
 		}
 	}
-	cmd.Println("[ok] Lessons preserved at .claude/lessons/")
+	cmd.Println("[ok] Lessons preserved at .compound-agent/lessons/ (and legacy .claude/lessons/ when present)")
 }
 
 // readConfirmation reads a single line from stdin and returns true iff the

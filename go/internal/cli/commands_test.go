@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,18 @@ import (
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 	"github.com/nathandelacretaz/compound-agent/internal/search"
 )
+
+func TestEmitWindowsSearchNotice_UsesNeutralCache(t *testing.T) {
+	dir := t.TempDir()
+	emitWindowsSearchNotice(dir)
+	marker := filepath.Join(dir, ".compound-agent", ".cache", ".windows-search-notice")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("neutral Windows search marker missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude")); !os.IsNotExist(err) {
+		t.Errorf("Windows notice created Claude-specific directory: %v", err)
+	}
+}
 
 func strPtr(s string) *string { return &s }
 

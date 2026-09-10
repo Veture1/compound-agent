@@ -37,6 +37,15 @@ Two memory systems persist across sessions:
 - **Lessons** — mistakes, corrections, and patterns stored as git-tracked JSONL, indexed in SQLite FTS5 with local embeddings for hybrid search. Retrieved at the start of each task, captured at the end.
 - **Knowledge** — project documentation chunked and embedded for semantic retrieval. Any phase can query it on demand.
 
+Lesson storage is harness-neutral: `.compound-agent/lessons/index.jsonl` is the
+canonical source of truth, `.compound-agent/lessons/cct-patterns.jsonl` holds
+synthesized CCT patterns, and `.compound-agent/.cache/` contains rebuildable indexes.
+Projects that still have only `.claude/lessons/` continue to work and are migrated by
+setup; if both old and canonical stores exist, setup stops and asks you to reconcile
+them instead of guessing which data wins. Uninstall removes generated integrations and
+rebuildable runtime/cache data, while preserving lesson and CCT-pattern JSONL in both
+the canonical and legacy locations.
+
 Each task runs through five phases, with review findings looping back to rework. Each phase runs as its own slash command so instructions are re-injected fresh (surviving context compaction):
 
 <p align="center">
@@ -213,7 +222,17 @@ pnpm add -D compound-agent
 
 # One-shot setup (creates dirs, hooks, templates)
 npx ca setup
+
+# Install Codex-native hooks, six agents, and six workflow skills
+npx ca setup --harness codex
 ```
+
+The Codex target writes `.codex/hooks.json`, six `.codex/agents/*.toml` role
+definitions, and six `.agents/skills/*/SKILL.md` workflows. These are native Codex
+project assets and do not rely on Claude-specific commands or agent definitions.
+Existing non-Compound hooks are preserved. Setup refuses to overwrite a conflicting
+Codex config, agent, or skill file, and generated hooks always pin the resolved local
+`ca` executable instead of running an unpinned package command.
 
 ### Requirements
 
@@ -325,6 +344,7 @@ The CLI binary is `ca` (alias: `compound-agent`).
 | Command | Description |
 |---------|-------------|
 | `ca setup` | One-shot setup (hooks + templates) |
+| `ca setup --harness codex` | Install native Codex hooks, six agent roles, and six Compound workflow skills |
 | `ca setup --harness agy` | Install an `AGENTS.md` for the Antigravity CLI (`agy`), the functional loop engine that replaces the standalone gemini CLI |
 | `ca setup --skip-hooks` | Setup without installing hooks |
 | `ca setup --json` | Output result as JSON |
@@ -372,7 +392,7 @@ A: Yes, completely. Embeddings run locally via the `ca-embed` Rust daemon (nomic
 A: ~278MB for the embedding model (one-time download, shared across projects) plus negligible space for lessons.
 
 **Q: Can I use it with other AI coding tools?**
-A: The CLI (`ca`) works standalone with any tool. Full hook integration is available for Claude Code. The Antigravity CLI (`agy`) is now the engine that replaces the standalone gemini CLI (whose usage was removed); `ca setup --harness agy` installs an `AGENTS.md` for it and `ca loop --implementer agy` drives the loop with it.
+A: The CLI (`ca`) works standalone with any tool. Native hook and workflow integration is available for Claude Code and Codex. Run `ca setup --harness codex` for Codex. The Antigravity CLI (`agy`) is the engine that replaces the standalone gemini CLI; `ca setup --harness agy` installs an `AGENTS.md` for it and `ca loop --implementer agy` drives the loop with it.
 
 **Q: What happens if the embedding model isn't available?**
 A: Search gracefully falls back to keyword-only mode. Other commands that require embeddings will tell you what's missing. Run `ca doctor` to diagnose issues.
@@ -406,7 +426,7 @@ cd go && go vet ./...        # Static analysis
 
 ```mermaid
 graph TD
-    subgraph "Claude Code Session"
+    subgraph "Coding Harness Session"
         H[Hooks] -->|SessionStart| P[ca prime]
         H -->|UserPromptSubmit| UP[user-prompt hook]
         H -->|PostToolUseFailure| TF[failure tracker]
@@ -423,8 +443,9 @@ graph TD
     end
 
     subgraph "Storage"
-        JSONL[".claude/lessons/index.jsonl<br/>(git-tracked source of truth)"]
-        SQLITE[".claude/.cache/lessons.sqlite<br/>(FTS5 search index)"]
+        JSONL[".compound-agent/lessons/index.jsonl<br/>(git-tracked source of truth)"]
+        CCT[".compound-agent/lessons/cct-patterns.jsonl<br/>(git-tracked synthesized patterns)"]
+        SQLITE[".compound-agent/.cache/lessons.sqlite<br/>(FTS5 search index)"]
         JSONL -->|rebuild| SQLITE
     end
 
@@ -435,6 +456,7 @@ graph TD
     UP -->|inject lessons| SEARCH
     TF -->|suggest search| SEARCH
     LEARN --> JSONL
+    JSONL --> CCT
     SEARCH --> SQLITE
     SEARCH --> VEC
 ```

@@ -15,7 +15,7 @@ You receive insights via SendMessage from the compound lead. Each message contai
 - `insight`: The verbatim insight text
 - `severity`: high, medium, or low
 
-If no insights are provided via message, read newly captured lessons from `.claude/lessons/index.jsonl` (filter to the current session by checking the most recent entries).
+If no insights are provided via message, read newly captured lessons from `.compound-agent/lessons/index.jsonl` (filter to the current session by checking the most recent entries).
 
 ## Classification Definition
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nathandelacretaz/compound-agent/internal/build"
 	"github.com/nathandelacretaz/compound-agent/internal/hook"
+	"github.com/nathandelacretaz/compound-agent/internal/setup"
 	"github.com/nathandelacretaz/compound-agent/internal/storage"
 	"github.com/nathandelacretaz/compound-agent/internal/telemetry"
 	"github.com/spf13/cobra"
@@ -217,6 +218,40 @@ func TestInfoCmd_NoHooksInstalled(t *testing.T) {
 	}
 }
 
+func TestInfoCmd_RecognizesCodexNativeHooksAndSkills(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := setup.InitRepo(dir, setup.InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    setup.ProfileWorkflow,
+		Targets:    []setup.HarnessTarget{setup.HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex target: %v", err)
+	}
+
+	output := runInfoCmd(t, dir)
+	for _, want := range []string{"Codex hooks installed", "compound-work"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("Codex-native info missing %q: %s", want, output)
+		}
+	}
+}
+
+func TestInfoLessons_ReportsUnreadableIndex(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl"), 0o755); err != nil {
+		t.Fatalf("seed invalid lessons index: %v", err)
+	}
+
+	textOutput := formatInfoLessons(dir)
+	if !strings.Contains(textOutput, "Could not read lessons") {
+		t.Fatalf("text info hid lessons read error: %s", textOutput)
+	}
+	jsonOutput := buildInfoLessonsJSON(dir)
+	if _, ok := jsonOutput["error"]; !ok {
+		t.Fatalf("JSON info hid lessons read error: %#v", jsonOutput)
+	}
+}
+
 func TestInfoCmd_SkillsFromIndex(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -306,7 +341,7 @@ func TestInfoCmd_TelemetryWithData(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	cacheDir := filepath.Join(dir, ".claude", ".cache")
+	cacheDir := filepath.Join(dir, ".compound-agent", ".cache")
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		t.Fatal(err)
 	}

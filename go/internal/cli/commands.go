@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nathandelacretaz/compound-agent/internal/embed"
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 	"github.com/nathandelacretaz/compound-agent/internal/retrieval"
 	"github.com/nathandelacretaz/compound-agent/internal/search"
@@ -341,7 +342,11 @@ func noopClose() {}
 // emitWindowsSearchNotice prints a one-time notice about keyword-only mode
 // on Windows. Uses a marker file in the cache directory to avoid repeating.
 func emitWindowsSearchNotice(repoRoot string) {
-	marker := filepath.Join(repoRoot, ".claude", ".cache", ".windows-search-notice")
+	marker, err := layout.ResolveCachePath(repoRoot, ".windows-search-notice")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[keyword-only mode: semantic search unavailable on this platform]")
+		return
+	}
 	if _, err := os.Stat(marker); err == nil {
 		return // already shown
 	}
@@ -355,7 +360,10 @@ func emitWindowsSearchNotice(repoRoot string) {
 // The caller should defer the returned closer to release the connection.
 func getOrStartEmbedder(repoRoot string) (search.Embedder, func()) {
 	// Fast path: try connecting to an already-running daemon
-	sockPath := embed.SocketPath(repoRoot)
+	sockPath, err := embed.ResolveSocketPath(repoRoot)
+	if err != nil {
+		return nil, noopClose
+	}
 	client, err := embed.NewClient(sockPath, 500*time.Millisecond)
 	if err == nil {
 		resp, err := client.Health()

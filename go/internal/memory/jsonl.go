@@ -9,10 +9,17 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 )
 
-// LessonsPath is the relative path to the JSONL file from repo root.
-const LessonsPath = ".claude/lessons/index.jsonl"
+// LessonsPath is the canonical relative path to the JSONL file from repo root.
+// Production reads and writes use layout.ResolveLessonsPath to retain legacy
+// compatibility until setup migrates the store.
+const LessonsPath = layout.CanonicalLessonsPath
+
+// LegacyLessonsPath is the pre-neutral-layout relative lessons path.
+const LegacyLessonsPath = layout.LegacyLessonsPath
 
 // ReadItemsResult holds the output of ReadItems.
 type ReadItemsResult struct {
@@ -27,7 +34,10 @@ type ReadItemsResult struct {
 func AppendItem(repoRoot string, item Item) error {
 	EnsureArrayFields(&item)
 
-	path := filepath.Join(repoRoot, LessonsPath)
+	path, err := layout.ResolveLessonsPath(repoRoot)
+	if err != nil {
+		return fmt.Errorf("resolve lessons path: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create dir: %w", err)
 	}
@@ -53,7 +63,10 @@ func AppendItem(repoRoot string, item Item) error {
 // Applies last-write-wins deduplication by ID.
 // Converts legacy type:'quick'/'full' to type:'lesson'.
 func ReadItems(repoRoot string) (ReadItemsResult, error) {
-	path := filepath.Join(repoRoot, LessonsPath)
+	path, err := layout.ResolveLessonsPath(repoRoot)
+	if err != nil {
+		return ReadItemsResult{}, fmt.Errorf("resolve lessons path: %w", err)
+	}
 	result := ReadItemsResult{
 		DeletedIDs: make(map[string]bool),
 	}

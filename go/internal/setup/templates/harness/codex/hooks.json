@@ -1,0 +1,34 @@
+{
+  "description": "Load Compound Agent memory into trusted Codex sessions.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CA_MANAGED_HOOK=compound-agent-v1 {{BIN}} prime 2>/dev/null || true",
+            "commandWindows": "$env:CA_MANAGED_HOOK='compound-agent-v1'; & {{BIN_WINDOWS}} prime 2>$null; exit 0",
+            "timeout": 20,
+            "statusMessage": "Loading Compound Agent memory",
+            "additionalContextLimit": 6000
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CA_MANAGED_HOOK=compound-agent-v1 {{BIN}} hooks run user-prompt 2>/dev/null || true",
+            "commandWindows": "$env:CA_MANAGED_HOOK='compound-agent-v1'; & {{BIN_WINDOWS}} hooks run user-prompt 2>$null; exit 0",
+            "timeout": 10,
+            "statusMessage": "Checking Compound Agent memory",
+            "additionalContextLimit": 2500
+          }
+        ]
+      }
+    ]
+  }
+}

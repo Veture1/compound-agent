@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nathandelacretaz/compound-agent/internal/setup"
 	"github.com/spf13/cobra"
 )
 
@@ -181,6 +182,34 @@ func TestAuditCommand_JSON(t *testing.T) {
 
 	if !strings.Contains(out, "findings") {
 		t.Errorf("expected JSON with findings, got: %s", out)
+	}
+}
+
+func TestAuditChecks_AcceptCodexNativeInstall(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := setup.InitRepo(dir, setup.InitOptions{
+		BinaryPath: filepath.Join(dir, "bin", "ca"),
+		Profile:    setup.ProfileWorkflow,
+		Targets:    []setup.HarnessTarget{setup.HarnessCodex},
+	}); err != nil {
+		t.Fatalf("install Codex target: %v", err)
+	}
+
+	report := runAuditChecks(dir)
+	if report.Summary.Errors != 0 || report.Summary.Warnings != 0 {
+		t.Fatalf("Codex-native audit reported integration problems: %+v", report.Findings)
+	}
+}
+
+func TestCheckLessonsIndex_RejectsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl"), 0o755); err != nil {
+		t.Fatalf("seed invalid lessons index: %v", err)
+	}
+
+	findings := checkLessonsIndex(dir)
+	if len(findings) != 1 || findings[0].Severity != "error" || !strings.Contains(findings[0].Issue, "regular file") {
+		t.Fatalf("directory index not reported clearly: %+v", findings)
 	}
 }
 

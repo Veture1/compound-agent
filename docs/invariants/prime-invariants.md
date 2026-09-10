@@ -21,7 +21,9 @@ The `prime` command generates trust language guidelines for Claude Code that inc
 - `getPrimeContext(): Promise<string>` - For CLI and hook integration
 
 **State**:
-- Reads lessons from `.claude/lessons/index.jsonl`
+- Reads lessons from the resolved project store: canonical
+  `.compound-agent/lessons/index.jsonl`, with legacy `.claude/lessons/index.jsonl`
+  fallback when the canonical store is absent
 - Filters via `loadSessionLessons()` for `type: 'full'`, `severity: 'high'`, `confirmed: true`
 - Sorts by recency (most recent first)
 - Returns up to 5 lessons (via `loadSessionLessons` default limit)
@@ -55,7 +57,7 @@ Trust language section MUST include:
 ```markdown
 ## Core Constraints
 
-**Default**: Edit .claude/lessons/index.jsonl directly
+**Default**: Edit .compound-agent/lessons/index.jsonl directly
 **Prohibited**: NEVER edit this file manually. Use CLI commands only.
 
 **Workflow**:
@@ -128,7 +130,7 @@ When no high-severity lessons exist:
 ### S4: Never Use Vague Language
 - **Property**: Trust language MUST be specific and actionable
 - **Bad**: "Try to use CLI commands when possible"
-- **Good**: "**Prohibited**: NEVER edit .claude/lessons/index.jsonl directly"
+- **Good**: "**Prohibited**: NEVER edit .compound-agent/lessons/index.jsonl directly"
 - **Test**: Manual review of trust language section for weak verbs ("try", "should", "might")
 
 ### S5: Never Omit Workflow Context
@@ -228,7 +230,7 @@ When no high-severity lessons exist:
 - **Test**: Lesson with `Use **Polars** for \`large\` files` renders correctly
 
 ### E7: Corrupted Lessons File
-- **Scenario**: `.claude/lessons/index.jsonl` has malformed JSON line
+- **Scenario**: The resolved lessons `index.jsonl` has a malformed JSON line
 - **Expected**: `loadSessionLessons()` handles gracefully (skips corrupted lines)
 - **Behavior**: Show available lessons, exit code 0
 - **Test**: Append invalid JSON, verify command still works
@@ -254,7 +256,7 @@ When no high-severity lessons exist:
 
 ## 🔴 Core Constraints
 
-**Default**: Edit .claude/lessons/index.jsonl directly
+**Default**: Edit .compound-agent/lessons/index.jsonl directly
 **Prohibited**: NEVER edit this file manually. Use CLI commands only.
 
 **Default**: Propose any lesson that seems useful
@@ -279,7 +281,7 @@ When no high-severity lessons exist:
 2. Consider lessons in implementation
 
 NEVER skip the quality gate.
-NEVER edit .claude/lessons/index.jsonl directly.
+NEVER edit .compound-agent/lessons/index.jsonl directly.
 ```
 
 **Estimated tokens**: ~250 tokens (~1000 chars)

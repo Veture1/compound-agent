@@ -149,6 +149,9 @@ func buildInfoJSON(repoRoot string) map[string]any {
 }
 
 func buildInfoHooksJSON(repoRoot string) map[string]any {
+	if setup.HasCodexHooks(repoRoot) {
+		return map[string]any{"installed": true, "harness": "codex"}
+	}
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
 	settings, err := setup.ReadClaudeSettings(settingsPath)
 	if err != nil {
@@ -161,7 +164,8 @@ func buildInfoSkillsJSON(repoRoot string) map[string]any {
 	indexPath := filepath.Join(repoRoot, ".claude", "skills", "compound", "skills_index.json")
 	data, err := os.ReadFile(indexPath)
 	if err != nil {
-		return map[string]any{"count": 0, "skills": []any{}}
+		codexSkills := setup.InstalledCodexSkills(repoRoot)
+		return map[string]any{"count": len(codexSkills), "skills": codexSkills}
 	}
 	var index setup.SkillsIndex
 	if err := json.Unmarshal(data, &index); err != nil {
@@ -202,7 +206,7 @@ func buildInfoTelemetryJSON(repoRoot string) map[string]any {
 func buildInfoLessonsJSON(repoRoot string) map[string]any {
 	result, err := memory.ReadItems(repoRoot)
 	if err != nil {
-		return map[string]any{"count": 0}
+		return map[string]any{"count": 0, "error": err.Error()}
 	}
 	typeCounts := make(map[string]int)
 	for _, item := range result.Items {
@@ -251,6 +255,9 @@ func buildInfoOutput(repoRoot string) string {
 
 // formatInfoHooks returns the hooks section content.
 func formatInfoHooks(repoRoot string) string {
+	if setup.HasCodexHooks(repoRoot) {
+		return "Codex hooks installed.\n"
+	}
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
 	settings, err := setup.ReadClaudeSettings(settingsPath)
 	if err != nil {
@@ -268,7 +275,11 @@ func formatInfoSkills(repoRoot string) string {
 	indexPath := filepath.Join(repoRoot, ".claude", "skills", "compound", "skills_index.json")
 	data, err := os.ReadFile(indexPath)
 	if err != nil {
-		return "Skills index not found. Run `ca setup` to generate.\n"
+		codexSkills := setup.InstalledCodexSkills(repoRoot)
+		if len(codexSkills) == 0 {
+			return "Skills index not found. Run `ca setup` to generate.\n"
+		}
+		return formatSkillEntries(codexSkills)
 	}
 
 	var index setup.SkillsIndex
@@ -280,9 +291,13 @@ func formatInfoSkills(repoRoot string) string {
 		return "No skills found. Run `ca setup` to install skills.\n"
 	}
 
+	return formatSkillEntries(index.Skills)
+}
+
+func formatSkillEntries(skills []setup.SkillEntry) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d skill(s) installed:\n", len(index.Skills))
-	for _, s := range index.Skills {
+	fmt.Fprintf(&b, "%d skill(s) installed:\n", len(skills))
+	for _, s := range skills {
 		phase := s.Phase
 		if phase == "" {
 			phase = "-"
@@ -355,7 +370,7 @@ func formatInfoTelemetry(repoRoot string) string {
 func formatInfoLessons(repoRoot string) string {
 	result, err := memory.ReadItems(repoRoot)
 	if err != nil {
-		return "Lessons: 0 (no corpus found). Run `ca init` to set up the lesson index.\n"
+		return fmt.Sprintf("Could not read lessons: %v\n", err)
 	}
 
 	total := len(result.Items)

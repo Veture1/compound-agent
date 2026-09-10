@@ -9,8 +9,7 @@ import (
 func setupTestDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	// Create .claude/lessons/ directory
-	if err := os.MkdirAll(filepath.Join(dir, ".claude", "lessons"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, LessonsPath)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -30,17 +29,55 @@ func makeTestItem(id string, typ ItemType) Item {
 }
 
 func TestAppendItem_CreatesDir(t *testing.T) {
-	dir := t.TempDir() // No .claude/lessons/ yet
+	dir := t.TempDir()
 	item := makeTestItem("L001", TypeLesson)
 
 	if err := AppendItem(dir, item); err != nil {
 		t.Fatalf("AppendItem: %v", err)
 	}
 
-	// File should exist
-	path := filepath.Join(dir, LessonsPath)
+	path := filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("expected file at %s: %v", path, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude")); !os.IsNotExist(err) {
+		t.Errorf("fresh append must not create harness-specific .claude storage: %v", err)
+	}
+}
+
+func TestReadAndAppendItems_KeepUsingExistingLegacyStore(t *testing.T) {
+	dir := t.TempDir()
+	legacyPath := filepath.Join(dir, ".claude", "lessons", "index.jsonl")
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatalf("mkdir legacy lessons: %v", err)
+	}
+	legacyItem := `{"id":"Llegacy","type":"lesson","trigger":"legacy trigger","insight":"legacy insight","tags":[],"source":"manual","context":{"tool":"test","intent":"compatibility"},"created":"2026-01-01T00:00:00Z","confirmed":true,"supersedes":[],"related":[]}` + "\n"
+	if err := os.WriteFile(legacyPath, []byte(legacyItem), 0o644); err != nil {
+		t.Fatalf("seed legacy lessons: %v", err)
+	}
+
+	beforeAppend, err := ReadItems(dir)
+	if err != nil {
+		t.Fatalf("ReadItems legacy store: %v", err)
+	}
+	if len(beforeAppend.Items) != 1 || beforeAppend.Items[0].ID != "Llegacy" {
+		t.Fatalf("ReadItems legacy store = %#v, want Llegacy", beforeAppend.Items)
+	}
+
+	if err := AppendItem(dir, makeTestItem("Lnew", TypeLesson)); err != nil {
+		t.Fatalf("AppendItem legacy store: %v", err)
+	}
+	afterAppend, err := ReadItems(dir)
+	if err != nil {
+		t.Fatalf("ReadItems after legacy append: %v", err)
+	}
+	if len(afterAppend.Items) != 2 {
+		t.Fatalf("ReadItems after legacy append returned %d items, want 2", len(afterAppend.Items))
+	}
+
+	neutralPath := filepath.Join(dir, ".compound-agent", "lessons", "index.jsonl")
+	if _, err := os.Stat(neutralPath); !os.IsNotExist(err) {
+		t.Errorf("append split legacy data into neutral store %s: %v", neutralPath, err)
 	}
 }
 

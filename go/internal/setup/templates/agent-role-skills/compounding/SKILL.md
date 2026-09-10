@@ -9,14 +9,14 @@ description: Clusters similar lessons and synthesizes testable patterns
 Cluster similar lessons from memory and synthesize them into testable CCT (Compound Corrective Test) patterns. Identifies recurring mistake themes and produces actionable pattern definitions.
 
 ## Instructions
-1. Read existing lessons from `.claude/lessons/index.jsonl`
+1. Read existing lessons from `.compound-agent/lessons/index.jsonl`
 2. Use `ca search` with broad queries to find related items
 3. Cluster lessons by similarity (same root cause, same domain, same mistake type)
 4. For each cluster with 2+ items, synthesize a CCT pattern:
    - Pattern name and trigger condition
    - What tests should exist to prevent recurrence
    - Confidence level based on cluster size
-5. Write patterns to `.claude/lessons/cct-patterns.jsonl`
+5. Write patterns to `.compound-agent/lessons/cct-patterns.jsonl`
 6. Skip singleton lessons (not enough signal to form a pattern)
 7. For many clusters, spawn opus subagents to synthesize patterns from different clusters in parallel.
 

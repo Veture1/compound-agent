@@ -38,3 +38,4 @@ Write an ADR when:
 | [002](ADR-002-local-embeddings.md) | node-llama-cpp for local embeddings | Accepted |
 | [003](ADR-003-zod-schema-validation.md) | Zod for schema validation | Accepted |
 | [004](ADR-004-hybrid-search.md) | Hybrid search (keyword + vector) | Accepted |
+| [005](ADR-005-harness-neutral-project-storage.md) | Harness-neutral project storage | Accepted |

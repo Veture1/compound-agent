@@ -503,7 +503,7 @@ User: /compound:compound
         |  lesson: "Security review caught issue that tests missed"
         +-------+--------+
                 |
-        Stored in .claude/lessons/index.jsonl
+        Stored in .compound-agent/lessons/index.jsonl
         Available for next /compound:plan cycle
 ```
 
@@ -547,7 +547,7 @@ npx compound-agent setup
 | Drop slash commands | `.claude/commands/compound/*.md` | `/compound:plan`, `/compound:work`, etc. |
 | Drop phase skills | `.claude/skills/compound/*.md` | Process instructions for each workflow phase |
 | Configure hooks | `.claude/settings.json` | SessionStart, PreCompact, UserPromptSubmit, PostToolUseFailure, PostToolUse, PreToolUse, Stop hooks |
-| Create memory store | `.claude/lessons/` | JSONL + cache directory |
+| Create memory store | `.compound-agent/lessons/` | JSONL source of truth; cache in `.compound-agent/.cache/` |
 | Download embedding model | `~/.cache/huggingface/hub/models--nomic-ai--nomic-embed-text-v1.5/` | First-use only, ~23MB ONNX Q8 |
 
 ### What the npm Package Provides

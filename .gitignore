@@ -47,12 +47,16 @@ bin/checksums.txt
 # Nested .claude dirs from test runs / dogfooding
 go/.claude/
 go/internal/**/.claude/
+go/internal/**/.compound-agent/
 
 # Rust build artifacts
 rust/embed-daemon/target/
 
-# Compound agent runtime artifacts (loop scripts + agent logs)
-.compound-agent/
+# compound-agent managed
+.compound-agent/*
+!.compound-agent/lessons/
+.compound-agent/lessons/*
+!.compound-agent/lessons/*.jsonl
 
 # Claude worktrees
 .claude/worktrees/

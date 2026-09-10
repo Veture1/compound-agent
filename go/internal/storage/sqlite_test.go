@@ -2,6 +2,8 @@ package storage
 
 import (
 	"database/sql"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -15,6 +17,36 @@ func TestOpenDB_InMemory(t *testing.T) {
 
 	if db == nil {
 		t.Fatal("expected non-nil db")
+	}
+}
+
+func TestOpenRepoDatabases_RejectSymlinkedCacheAncestor(t *testing.T) {
+	repoRoot := t.TempDir()
+	external := t.TempDir()
+	if err := os.Symlink(external, filepath.Join(repoRoot, ".compound-agent")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	for name, open := range map[string]func(string) (*sql.DB, error){
+		"lessons":   OpenRepoDB,
+		"knowledge": OpenRepoKnowledgeDB,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, err := open(repoRoot)
+			if db != nil {
+				db.Close()
+			}
+			if err == nil {
+				t.Fatal("repository database open must reject a symlinked cache ancestor")
+			}
+		})
+	}
+	entries, err := os.ReadDir(external)
+	if err != nil {
+		t.Fatalf("read external dir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("repository database open wrote outside repository: %v", entries)
 	}
 }
 

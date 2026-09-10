@@ -17,9 +17,13 @@ The Compound Agent needs persistent storage for lessons. Storage must support:
 
 Use JSONL files as the source of truth (git-tracked) with SQLite as a rebuildable index (gitignored).
 
-- Lessons stored in `.claude/lessons/index.jsonl`
-- SQLite index in `.claude/.cache/lessons.sqlite`
+- Lessons stored in `.compound-agent/lessons/index.jsonl`
+- Synthesized CCT patterns stored in `.compound-agent/lessons/cct-patterns.jsonl`
+- SQLite index in `.compound-agent/.cache/lessons.sqlite`
 - Index can be rebuilt from JSONL at any time
+
+The harness-neutral location and compatibility policy are defined by
+[ADR-005](ADR-005-harness-neutral-project-storage.md).
 
 ## Consequences
 

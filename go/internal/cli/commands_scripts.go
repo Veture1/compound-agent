@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nathandelacretaz/compound-agent/internal/layout"
 	"github.com/nathandelacretaz/compound-agent/internal/memory"
 	"github.com/nathandelacretaz/compound-agent/internal/setup"
 	"github.com/nathandelacretaz/compound-agent/internal/util"
@@ -2951,9 +2952,11 @@ func runAuditChecks(repoRoot string) auditReport {
 
 // checkClaudeDir checks whether the .claude/ directory exists.
 func checkClaudeDir(repoRoot string) []auditFinding {
-	if _, err := os.Stat(filepath.Join(repoRoot, ".claude")); os.IsNotExist(err) {
+	_, claudeErr := os.Stat(filepath.Join(repoRoot, ".claude"))
+	_, codexErr := os.Stat(filepath.Join(repoRoot, ".codex"))
+	if os.IsNotExist(claudeErr) && os.IsNotExist(codexErr) {
 		return []auditFinding{{
-			Issue:    ".claude/ directory missing — run ca init",
+			Issue:    "Harness configuration directory missing — run ca setup --harness <target>",
 			Severity: "error",
 			Source:   "rule",
 		}}
@@ -2963,10 +2966,21 @@ func checkClaudeDir(repoRoot string) []auditFinding {
 
 // checkLessonsIndex checks whether the lessons index file exists.
 func checkLessonsIndex(repoRoot string) []auditFinding {
-	indexPath := filepath.Join(repoRoot, ".claude", "lessons", "index.jsonl")
-	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
+	indexPath, err := layout.ResolveLessonsPath(repoRoot)
+	if err != nil {
+		return []auditFinding{{Issue: err.Error(), Severity: "error", Source: "rule"}}
+	}
+	info, err := os.Stat(indexPath)
+	if err != nil {
 		return []auditFinding{{
-			Issue:    "Lessons index missing — run ca init",
+			Issue:    fmt.Sprintf("Lessons index unavailable: %v", err),
+			Severity: "error",
+			Source:   "rule",
+		}}
+	}
+	if !info.Mode().IsRegular() {
+		return []auditFinding{{
+			Issue:    "Lessons index is not a regular file",
 			Severity: "error",
 			Source:   "rule",
 		}}
@@ -2976,6 +2990,9 @@ func checkLessonsIndex(repoRoot string) []auditFinding {
 
 // checkHooksConfigured checks whether Claude Code hooks are fully configured.
 func checkHooksConfigured(repoRoot string) []auditFinding {
+	if setup.HasCodexHooks(repoRoot) {
+		return nil
+	}
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
 	settings, err := setup.ReadClaudeSettings(settingsPath)
 	if err != nil || !setup.HasAllHooks(settings) {
@@ -2990,10 +3007,13 @@ func checkHooksConfigured(repoRoot string) []auditFinding {
 
 // checkGitignore checks whether .claude/.gitignore exists.
 func checkGitignore(repoRoot string) []auditFinding {
-	gitignorePath := filepath.Join(repoRoot, ".claude", ".gitignore")
-	if _, err := os.Stat(gitignorePath); os.IsNotExist(err) {
+	rootPath := filepath.Join(repoRoot, ".gitignore")
+	claudePath := filepath.Join(repoRoot, ".claude", ".gitignore")
+	_, rootErr := os.Stat(rootPath)
+	_, claudeErr := os.Stat(claudePath)
+	if os.IsNotExist(rootErr) && os.IsNotExist(claudeErr) {
 		return []auditFinding{{
-			Issue:    ".claude/.gitignore missing — run ca init",
+			Issue:    "Compound Agent .gitignore rules missing — run ca setup",
 			Severity: "warning",
 			Source:   "rule",
 		}}

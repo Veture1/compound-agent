@@ -4,7 +4,7 @@
 
 ### Purpose
 Initialize compound-agent in a repository with a single command that sets up:
-- Lessons directory structure (.claude/lessons/)
+- Harness-neutral lessons directory structure (`.compound-agent/lessons/`)
 - AGENTS.md integration documentation
 - Git pre-commit hooks
 - All 5 Claude Code hooks (SessionStart, PreCompact, UserPromptSubmit, PostToolUseFailure, PostToolUse)
@@ -233,7 +233,7 @@ Initialize compound-agent in a repository with a single command that sets up:
 **Example**:
 ```
 [ok] Learning agent initialized
-  Lessons directory: .claude/lessons
+  Lessons directory: .compound-agent/lessons
   AGENTS.md: Updated with Compound Agent section
   Git hooks: pre-commit hook installed
   Claude Code hooks: Installed to .claude/settings.json
@@ -462,7 +462,7 @@ Match existing output format:
 **Human-readable**:
 ```
 [ok] Learning agent initialized
-  Lessons directory: .claude/lessons
+  Lessons directory: .compound-agent/lessons
   AGENTS.md: Updated with Compound Agent section
   Git hooks: pre-commit hook installed
   Claude Code hooks: Installed to .claude/settings.json
@@ -472,7 +472,7 @@ Match existing output format:
 ```json
 {
   "initialized": true,
-  "lessonsDir": ".claude/lessons",
+  "lessonsDir": ".compound-agent/lessons",
   "agentsMd": true,
   "hooks": true,
   "claudeHooks": true
