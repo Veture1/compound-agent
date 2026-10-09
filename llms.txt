@@ -1,31 +1,34 @@
-# Compound Agent
+# Compound Agent — Veture1 Fork
 
-> Semantic memory plugin for Claude Code. Captures lessons from mistakes, corrections, and discoveries. Stores them in git-tracked JSONL with SQLite FTS5 indexing and local vector embeddings (EmbeddingGemma-300M via node-llama-cpp). Retrieves relevant knowledge at session start, during planning, and before architectural decisions. Install as a dev dependency, run `npx ca setup`, and every work cycle compounds -- mistakes become searchable lessons that prevent recurrence.
+> Installation authority for this fork: https://github.com/Veture1/compound-agent, branch feature/native-codex. Build the Go CLI from that checkout and run its absolute binary path. Do not infer installation provenance from the npm package name or the upstream Go module path.
 
-Compound Agent is a TypeScript CLI tool (`ca`) installable via npm/pnpm. It integrates with Claude Code through hooks (SessionStart, PreCompact, UserPromptSubmit, PostToolUseFailure, PostToolUse) and slash commands (/compound:spec-dev, /compound:plan, /compound:work, /compound:review, /compound:compound, /compound:cook-it). Storage uses a three-layer architecture: Beads for issue tracking, Semantic Memory for knowledge, and Workflows for structured development phases.
+## Installation contract
 
-## Core Documentation
+- The bundled-skills implementation is on feature/native-codex; do not assume main contains it.
+- Requirements: Git and Go 1.26.1+.
+- Clone: git clone --branch feature/native-codex --single-branch https://github.com/Veture1/compound-agent.git
+- Build inside go/: go build -o dist/ca ./cmd/ca. The CLI is go/dist/ca; the README adds fork revision ldflags for provenance.
+- Run the absolute CLI path with: setup --repo-root /absolute/path/to/target-project --harness claude,codex --profile workflow.
+- Verify .agents/skills/compound-cook-it/SKILL.md and .agents/skills/grill-me/SOURCE.md in the target project. A clean Codex skill root contains 38 bundled SOURCE.md files.
+- Upstream skills are pinned to mattpocock/skills commit 49dd158d1076134a641b33efb035946536778336, with all 38 skills, scripts/resources, MIT licenses, and provenance.
+- minimal omits workflow/bundled skills. full and workflow include the bundle.
+- Hooks pin the running CLI's absolute path; keep that binary available and start a new agent session after setup.
 
-- [README](https://github.com/Nathandela/compound-agent/blob/main/README.md): Installation, quick start, CLI reference, memory schema
-- [Architecture](https://github.com/Nathandela/compound-agent/blob/main/docs/ARCHITECTURE-V2.md): Three-layer architecture (Beads + Semantic Memory + Workflows)
-- [AGENTS.md](https://github.com/Nathandela/compound-agent/blob/main/AGENTS.md): Agent workflow instructions and phase contracts
-- [CHANGELOG](https://github.com/Nathandela/compound-agent/blob/main/CHANGELOG.md): Version history and migration notes
+## Distribution caveat
 
-## API and Schema
+package.json still names the upstream compound-agent npm package and @syottos platform binaries. scripts/postinstall.cjs still downloads from Nathandela/compound-agent. Installing npm packages, using an unpinned npx ca, or installing this GitHub repository as an npm wrapper does not guarantee this fork's binary. The wrapper prefers platform/downloaded binaries over a local build. Use the direct binary; if a wrapper is required, explicitly set CA_BINARY_PATH to that binary. The fork's independent release channel remains follow-up work.
 
-- [Public API](https://github.com/Nathandela/compound-agent/blob/main/src/index.ts): Exported functions and types
-- [Memory types](https://github.com/Nathandela/compound-agent/blob/main/src/memory/types.ts): Zod schemas for lesson, solution, pattern, preference
-- [Migration guide](https://github.com/Nathandela/compound-agent/blob/main/docs/MIGRATION.md): Migrating from learning-agent to compound-agent
+## Architecture
 
-## Design Decisions
+Go CLI, SQLite/FTS5 indexing, JSONL durable lessons, and an optional Rust ONNX embedding daemon. Skills installation needs no Node, Rust, or model download; semantic memory needs the daemon and model. Durable lessons live in .compound-agent/lessons/, rebuildable indexes in .compound-agent/.cache/. Never edit lesson JSONL directly; use ca learn. Project AGENTS.md and authorization rules govern installed third-party skills.
 
-- [ADR-001](https://github.com/Nathandela/compound-agent/blob/main/docs/adr/ADR-001-jsonl-with-sqlite-index.md): JSONL with SQLite FTS5 index (git-friendly source of truth)
-- [ADR-002](https://github.com/Nathandela/compound-agent/blob/main/docs/adr/ADR-002-local-embeddings.md): Local embeddings via node-llama-cpp (no cloud dependency)
-- [ADR-003](https://github.com/Nathandela/compound-agent/blob/main/docs/adr/ADR-003-zod-schema-validation.md): Zod schema validation (runtime type safety)
-- [ADR-004](https://github.com/Nathandela/compound-agent/blob/main/docs/adr/ADR-004-hybrid-search.md): Hybrid search (70% vector + 30% BM25)
+## Documentation
 
-## Optional
+- [README](https://github.com/Veture1/compound-agent/blob/feature/native-codex/README.md): authoritative fork installation, Windows instructions, verification, updates, attribution.
+- [Project instructions](https://github.com/Veture1/compound-agent/blob/feature/native-codex/AGENTS.md): project workflow, task tracking, and memory rules.
+- [Documentation index](https://github.com/Veture1/compound-agent/blob/feature/native-codex/docs/INDEX.md): detailed reference documents.
+- [Architecture](https://github.com/Veture1/compound-agent/blob/feature/native-codex/docs/ARCHITECTURE-V2.md): system architecture.
+- [Changelog](https://github.com/Veture1/compound-agent/blob/feature/native-codex/CHANGELOG.md): source changes and release history.
+- [Third-party licenses](https://github.com/Veture1/compound-agent/blob/feature/native-codex/THIRD-PARTY-LICENSES.md): bundled skills provenance and licensing.
 
-- [Competitive landscape](https://github.com/Nathandela/compound-agent/blob/main/docs/LANDSCAPE.md): Comparison with mem0, Letta, Claude Reflect, GitHub Copilot Memory
-- [Contributing](https://github.com/Nathandela/compound-agent/blob/main/CONTRIBUTING.md): Development setup and TDD workflow
-- [Resource lifecycle](https://github.com/Nathandela/compound-agent/blob/main/docs/RESOURCE_LIFECYCLE.md): Singleton management for SQLite and embeddings
+Upstream attribution: Nathandela/compound-agent and mattpocock/skills. Those are source credits, not this fork's installation entry point. Consult the fork README before following older upstream installation or distribution documentation.

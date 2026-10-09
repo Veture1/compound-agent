@@ -1,491 +1,220 @@
-# Compound Agent
+# Compound Agent — Veture1 Fork
 
-> compound-agent is a Claude Code plugin that ships a self-improving development factory into your repository — persistent memory, structured multi-agent workflows, and autonomous loop execution. Fully local. Everything in git.
+面向 Claude Code、Codex 等 coding agent 的本地记忆与开发工作流工具。这个 fork 将 Compound 工作流与 **Matt Pocock 的全部 38 个 skills** 一起分发：在新项目里运行一次 setup 即可安装，不需要分别下载。
 
-[![npm version](https://img.shields.io/npm/v/compound-agent)](https://www.npmjs.com/package/compound-agent)
-[![license](https://img.shields.io/npm/l/compound-agent)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.24+-00ADD8)](https://go.dev/)
+**安装源：<https://github.com/Veture1/compound-agent>。包含新功能的分支：`feature/native-codex`。请按下文从该分支构建，使用生成的二进制安装。**
 
-<p align="center">
-  <img src="docs/assets/diagram-4.png" alt="Compound-agent ecosystem overview: Architect phase decomposes work via Socratic dialogue into a dependency graph. ca loop chains tasks with cross-model review, retry, and fresh sessions. Scenario evaluation validates changes with iterative refinement. All backed by persistent memory (lessons + knowledge across all sessions) and verification gates (tests, lint, type checks on every task)." width="700">
-</p>
+## 给后续 agent 的安装约定
 
-AI coding agents forget everything between sessions. Each session starts with whatever context was prepared for it — nothing more. Because agents carry no persistent state, that state must live in the codebase itself, and any agent that reads the same well-structured context should be able to pick up where another left off. Compound Agent implements this: it captures mistakes once, retrieves them precisely when relevant, and can hand entire systems to an autonomous loop that processes epic by epic with no human intervention.
+| 项目 | 使用方式 |
+| --- | --- |
+| 仓库 | `Veture1/compound-agent` |
+| 功能分支 | `feature/native-codex`；不要假设默认 `main` 已包含该分支的实现 |
+| 最低构建要求 | Git、Go **1.26.1+** |
+| 安装命令 | 使用本 checkout 构建出的 `go/dist/ca` 或 `go/dist/ca.exe` 的绝对路径 |
+| 目标目录 | 显式传入 `--repo-root`，指向要配置的新项目 |
+| 完整 skills | 选择 `workflow` 或 `full`；`minimal` 不安装 skills |
+| 成功标准 | 目标目录包含 6 个 Codex Compound skills 和 38 个带 `SOURCE.md` 的 Matt Pocock skills（选择 Codex 时） |
 
-## What gets installed
+不要把 npm 包名、Go module 路径或旧文档里的上游地址当作这个 fork 的下载来源。`package.json` 目前仍保留上游的 `compound-agent` 包名和 `@syottos/*` 平台依赖；`scripts/postinstall.cjs` 仍从 `Nathandela/compound-agent` 下载预编译文件。
 
-`ca setup` injects a complete development environment into your repository:
+因此，**`npm/pnpm install compound-agent`、未指定二进制的 `npx ca`，以及通过 GitHub URL 安装本仓库的 npm wrapper，都不能保证运行到这个 fork 的新实现**。即使下载了正确的源码，wrapper 也会优先选择平台包或已有下载文件，再考虑本地 Go build。独立 fork 发布渠道尚待配置；当前推荐入口是源码构建。Go 构建命令中的 `github.com/nathandelacretaz/compound-agent` 是保留的 module 路径，不是下载仓库地址。
 
-| Component | What ships |
-|-----------|-----------|
-| 16 slash commands | `/compound:architect`, `cook-it`, `spec-dev`, `plan`, `work`, `review`, `compound`, `learn-that`, `check-that`, and more |
-| 26 agent role skills | TDD pair, drift detector, audit, research specialist, external reviewers, and more |
-| 7 automatic hooks | Fire on session start, prompt submit, tool use, tool failure, pre-compact, phase guard, and session stop |
-| 5 phase skill files | Full workflow instructions for `architect`, `spec-dev`, `cook-it`, `work`, and `review` |
-| 5 deployed docs | Workflow reference, CLI reference, skills guide, integration guide, and overview |
+## 快速安装：Linux、macOS、WSL
 
-This is not a memory plugin bolted onto a text editor. It is the environment your agents run inside.
+把工具 checkout 放在你准备长期保留的位置，与需要配置的项目分开。setup 的 hooks 会记录本次运行的二进制绝对路径，因此安装后不要随意移动它。
 
-## How it works
-
-Two memory systems persist across sessions:
-
-<p align="center">
-  <img src="docs/assets/diagram-1.png" alt="A task session between two memory systems: Lessons (JSONL + SQLite with semantic + keyword search) are retrieved before and captured after each task. Knowledge (project docs chunked and embedded) is queried on demand." width="700">
-</p>
-
-- **Lessons** — mistakes, corrections, and patterns stored as git-tracked JSONL, indexed in SQLite FTS5 with local embeddings for hybrid search. Retrieved at the start of each task, captured at the end.
-- **Knowledge** — project documentation chunked and embedded for semantic retrieval. Any phase can query it on demand.
-
-Each task runs through five phases, with review findings looping back to rework. Each phase runs as its own slash command so instructions are re-injected fresh (surviving context compaction):
-
-<p align="center">
-  <img src="docs/assets/diagram-2.png" alt="Inside a task: five phases (Spec, Plan, Work, Review, Compound) connected in sequence with a feedback loop from Review back to Work. Each phase runs as its own slash command with fresh instructions. Lessons are retrieved at start and captured at end. Knowledge is queryable from any phase." width="700">
-</p>
-
-Each cycle through the loop makes the next one smarter. The architect step is optional — use it for systems too large for a single feature cycle.
-
-## Three principles
-
-These constraints follow from how AI agents work, and each one maps to a layer of the architecture.
-
-| Principle | Without it | Layer |
-|-----------|-----------|-------|
-| **Memory** | Same mistakes every session. Architectural decisions re-derived from scratch. Knowledge locked in human heads where agents cannot reach it. | Semantic Memory |
-| **Feedback loops** | Agents cannot verify their own work. Manual review is the only quality gate. Drift is the default at agent-scale output. | Structured Workflows |
-| **Navigable structure** | Context windows fill with orientation work. Agents make unverifiable assumptions about dependencies and ordering. | Beads Foundation |
-
-The three are not independent. Memory without feedback loops is unreliable. Feedback without navigable structure fires blindly. The system works as a whole or not at all.
-
-## Is this for you?
-
-**"It keeps making the same mistake every session."**
-Capture it once. Compound Agent surfaces it automatically before the agent repeats it.
-
-**"I explained our auth pattern three sessions ago. Now it's reimplementing from scratch."**
-Architectural decisions persist as searchable lessons. Next session, they inject into context before planning starts.
-
-**"My agent uses pandas when we standardised on Polars months ago."**
-Preferences survive across sessions and projects. Once captured, they appear at the right moment.
-
-**"Code reviews keep catching the same class of bugs."**
-24 specialised review agents (security, performance, architecture, test coverage) run in parallel. Findings feed back as lessons that become test requirements in future work.
-
-**"I have no idea what my agent actually learned or if it's reliable."**
-`ca list` shows all captured knowledge. `ca stats` shows health. `ca wrong <id>` invalidates bad lessons. Everything is git-tracked JSONL — you can read, diff, and audit it.
-
-**"I want structured phases, not just 'go build this'."**
-Five workflow phases (spec-dev, plan, work, review, compound) with mandatory gates between them. Each phase searches memory and docs for relevant context before starting.
-
-**"My agent doesn't read the project docs before making decisions."**
-`ca knowledge "auth flow"` runs hybrid search (vector + keyword) over your indexed docs. Agents query it automatically during planning — ADRs, specs, and standards surface before code gets written.
-
-**"I want to hand a large system spec to the machine and walk away."**
-`/compound:architect` decomposes it into epics. `ca loop` processes them autonomously.
-
-## Levels of use
-
-### Level 1 — Memory only
-
-Two minutes to set up. Works in any session without changing your existing workflow.
+### 1. 获取并构建这个 fork
 
 ```bash
-# Capture a mistake or preference
-ca learn "Always use Polars, not pandas in this project" --severity high
-ca learn "Auth 401 fix: add X-Request-ID header" --type solution
+git clone --branch feature/native-codex --single-branch https://github.com/Veture1/compound-agent.git
+cd compound-agent
 
-# Search manually anytime
-ca search "polars"
+# 确认 origin、分支、Go 版本，再构建带版本信息的 CLI。
+git remote get-url origin
+git branch --show-current
+git rev-parse --short HEAD
+go version
+CA_FORK_REVISION="$(git rev-parse --short HEAD)"
+mkdir -p go/dist
+(cd go && go build \
+  -ldflags "-X github.com/nathandelacretaz/compound-agent/internal/build.Version=fork-$CA_FORK_REVISION -X github.com/nathandelacretaz/compound-agent/internal/build.Commit=$CA_FORK_REVISION" \
+  -o dist/ca ./cmd/ca)
 
-# Or let hooks surface it automatically — no command needed
+CA_FORK_ROOT="$(pwd)"
+"$CA_FORK_ROOT/go/dist/ca" version
 ```
 
-### Level 2 — Structured workflow
+构建失败时先解决错误，不要继续执行 setup 或改用已有的全局 `ca`。
 
-One command runs all five phases on a single feature: spec-dev, plan, work (TDD + agent team), review (24 agents), and compound (capture lessons).
+预期 `origin` 为 `https://github.com/Veture1/compound-agent.git`，分支为 `feature/native-codex`。请记录 `git rev-parse HEAD` 的完整提交号；需要复现时，用已验证的提交号检出并重新构建。
+
+### 2. 给新项目一次安装
+
+将路径替换为真实、已存在的项目目录：
 
 ```bash
-/compound:cook-it "Add rate limiting to the API"
+CA_TARGET_REPO="/absolute/path/to/your-project"
+
+"$CA_FORK_ROOT/go/dist/ca" setup \
+  --repo-root "$CA_TARGET_REPO" \
+  --harness claude,codex \
+  --profile workflow
 ```
 
-Run phases individually when you want more control:
+只使用 Codex 时，将 `--harness claude,codex` 改为 `--harness codex`；只使用 Claude Code 时改为 `--harness claude`。省略 `--harness` 默认安装 Claude 集成。
+
+首次使用本地 skills 安装无需 Node、Rust、embedding 模型或单独的 Matt Pocock 下载。语义记忆功能的额外要求见下文。
+
+### 3. 检查装到的是这个 fork
 
 ```bash
-/compound:spec-dev "Add rate limiting"    # Socratic dialogue → EARS spec → Mermaid diagrams
-/compound:plan                            # Tasks enriched by memory search
-/compound:work                            # TDD with agent team
-/compound:review                          # 24 parallel agents with severity gates
-/compound:compound                        # Capture what was learned
+# Codex 的 Compound 工作流和 Matt Pocock skill。
+test -f "$CA_TARGET_REPO/.agents/skills/compound-cook-it/SKILL.md"
+test -f "$CA_TARGET_REPO/.agents/skills/grill-me/SKILL.md"
+cat "$CA_TARGET_REPO/.agents/skills/grill-me/SOURCE.md"
+
+# Codex 目录应有 38 个上游来源记录。
+find "$CA_TARGET_REPO/.agents/skills" -name SOURCE.md -type f | wc -l
+
+# 同时选择 Claude 时，它也应有一套 38 个来源记录。
+find "$CA_TARGET_REPO/.claude/skills" -name SOURCE.md -type f | wc -l
 ```
 
-### Level 3 — Factory mode
+在没有其他 `SOURCE.md` 的新项目里，每条计数命令应输出 `38`。来源记录应指向 `https://github.com/mattpocock/skills`，固定提交号为 `49dd158d1076134a641b33efb035946536778336`。同时检查 `.codex/hooks.json` 中的 `ca` 路径是否指向你构建的二进制。
 
-For systems too large for a single feature cycle. `/compound:architect` decomposes the system; `ca loop` processes the resulting epics autonomously.
+如果看到的是上游旧版命令输出或缺少这些文件，请重新用上述绝对路径执行 setup。单看 `package.json` 的 `2.12.1` 不能辨识 fork；它仍是沿用的上游版本号。
+
+## Windows 原生安装：PowerShell
+
+安装 Git 和 Go 1.26.1+ 后，直接构建 `.exe`，无需 Make：
+
+```powershell
+git clone --branch feature/native-codex --single-branch https://github.com/Veture1/compound-agent.git
+Set-Location compound-agent
+git remote get-url origin
+git branch --show-current
+git rev-parse --short HEAD
+go version
+
+New-Item -ItemType Directory -Force go/dist | Out-Null
+Push-Location go
+go build -o dist/ca.exe ./cmd/ca
+if ($LASTEXITCODE -ne 0) { throw "Go build failed; do not run an old binary." }
+Pop-Location
+
+$CaForkBinary = (Resolve-Path ./go/dist/ca.exe).Path
+$CaTargetRepo = 'C:\path\to\your-project'
+& $CaForkBinary setup --repo-root $CaTargetRepo --harness claude,codex --profile workflow
+
+Get-Content (Join-Path $CaTargetRepo '.agents/skills/grill-me/SOURCE.md')
+(Get-ChildItem (Join-Path $CaTargetRepo '.agents/skills') -Filter SOURCE.md -Recurse -File).Count
+```
+
+这条未注入版本信息的 `go build` 显示 `dev` 是正常的；用 checkout 的提交号和安装后的 `SOURCE.md` 检查来源。Windows 的 embedding daemon 支持与 CLI/skills 安装是分开的；需要本地向量记忆时优先使用 WSL。
+
+## 安装内容与 profiles
+
+| 集成 | 主要安装位置 |
+| --- | --- |
+| Codex | `.codex/config.toml`、`.codex/hooks.json`、6 个 `.codex/agents/*.toml`、6 个 `.agents/skills/compound-*/SKILL.md` |
+| Claude Code | `.claude/settings.json`、`.claude/agents/compound/`、`.claude/commands/compound/`、`.claude/skills/compound/` |
+| Matt Pocock skills | Codex/Goose/Antigravity：`.agents/skills/<name>/`；Claude：`.claude/skills/<name>/` |
+| 持久记忆 | `.compound-agent/lessons/`；可重建缓存位于 `.compound-agent/.cache/` |
+
+上游 38 个 skills 覆盖 engineering、productivity、misc 和 in-progress，**包含实验条目**。每个 skill 随附原始脚本、参考文档、agent metadata、MIT `LICENSE` 和 `SOURCE.md`。它们按固定快照分发，不会在 setup 时联网更新，也不会在安装时自动执行配套脚本。
+
+| Profile | 内容 |
+| --- | --- |
+| `minimal` | 记忆接入的最小集成，不安装工作流或这 38 个 skills |
+| `workflow` | 工作流、角色和全部 38 个 skills；适合新项目的一次安装 |
+| `full`（默认） | 包含 `workflow` 内容；Claude 集成还安装研究文档 |
+
+setup 遇到与 bundled 文件内容不同的同名文件会在写入前报错。重复运行相同安装是幂等的。降级至 `minimal` 需要 `--confirm-prune`；bundled 文件的卸载和降级只移除未修改的文件，保留用户改动。持久 lesson JSONL 不会被卸载删除。
+
+## 在 agent 中使用
+
+Codex 原生工作流：
+
+```text
+$compound-spec-dev
+$compound-plan
+$compound-work
+$compound-review
+$compound-learn
+$compound-cook-it
+```
+
+Claude Code 使用对应的 `/compound:spec-dev`、`/compound:plan`、`/compound:work`、`/compound:review`、`/compound:compound`、`/compound:cook-it`。
+
+Matt Pocock skills 保留上游名称，例如 Codex 中的 `$grill-me`、`$tdd`、`$code-review`、`$improve-codebase-architecture`。可按需运行 `setup-matt-pocock-skills` 配置项目约定；项目自身的 `AGENTS.md`、issue tracker 和授权规则仍然优先。
+
+安装不会改变当前会话已加载的 skills 清单。安装完成后，在目标项目启动新会话，让 agent 重新发现文件。
+
+## 本地记忆与 embedding
+
+CLI 用 Go 实现，JSONL 是持久记忆的源数据，SQLite/FTS5 提供索引；本地向量能力由 Rust ONNX daemon 提供。安装 skills 与启用向量记忆是两件独立的事。
+
+Linux/macOS/WSL 下，需要语义记忆时可另行构建 daemon（需 Rust/Cargo 及其构建依赖），将它放在 CLI 旁边，再为目标项目下载模型：
 
 ```bash
-# Step 1: decompose the system into epics
-/compound:architect "Multi-tenant SaaS: auth, billing, API, admin dashboard"
-# → Socratic dialogue → system-level EARS spec → DDD decomposition
-# → N epics with dependency graph, interface contracts, and scope boundaries
+(cd "$CA_FORK_ROOT/rust/embed-daemon" && cargo build --release)
+cp "$CA_FORK_ROOT/rust/embed-daemon/target/release/ca-embed" "$CA_FORK_ROOT/go/dist/ca-embed"
 
-# Step 2: generate and run the loop
-ca loop --reviewers claude-sonnet --review-every 3
-./infinity-loop.sh
-# → Processes each epic in dependency order: spec-dev → plan → work → review → compound
-# → Captures lessons after every cycle, improving subsequent cycles
+# 进入目标项目，模型进入该项目的缓存。
+cd "$CA_TARGET_REPO"
+"$CA_FORK_ROOT/go/dist/ca" download-model
 ```
 
-## The infinity loop
+daemon 或模型缺失时，语义功能可能报错。不要把 CLI/skills 安装成功误认为 embedding 已就绪。模型下载需要网络；38 个 bundled skills 已嵌入 CLI，不需要额外下载。
 
-<p align="center">
-  <img src="docs/assets/diagram-3.png" alt="ca loop chains tasks in dependency order: Task 1 through Task 4, each running a full cycle in a fresh session. Cross-model review (R) gates between tasks. Failed tasks retry automatically. Tasks can escalate to human-required. Generated bash script with deterministic orchestration." width="700">
-</p>
-
-`ca loop` generates a bash script that processes your beads epics sequentially, running the full cook-it cycle on each one. No human intervention required between epics.
+常用命令请始终使用确认过的二进制路径：
 
 ```bash
-# Generate script for all ready epics
-ca loop
-
-# With periodic review every 3 epics
-ca loop --reviewers claude-sonnet --review-every 3
-
-# Target specific epics
-ca loop --epics beads-abc beads-def beads-ghi --max-retries 2
-
-# Run it
-./infinity-loop.sh
+"$CA_FORK_ROOT/go/dist/ca" --help
+"$CA_FORK_ROOT/go/dist/ca" setup --help
+"$CA_FORK_ROOT/go/dist/ca" list
+"$CA_FORK_ROOT/go/dist/ca" stats
+"$CA_FORK_ROOT/go/dist/ca" search "your query"
 ```
 
-The loop respects beads dependency graphs — it only processes epics whose dependencies are complete. If an epic fails after `--max-retries` attempts, it stops and reports before proceeding.
+记忆操作默认针对当前项目，运行前进入目标项目。捕获 lesson 使用 `ca learn`，不要直接修改 `.compound-agent/lessons/index.jsonl`。
 
-**Current maturity**: the loop works and has been used to ship real projects, including compound-agent itself. Two things still required human involvement: specifications had to be written before the loop started, and a human applied fixes after the first review pass surfaced real problems (missing error handling, a migration gap, insufficient test coverage). Fully unattended long-duration runs across many epics are the current area of hardening.
+## 更新与开发
 
-## The improvement loop
-
-`ca improve` generates a bash script that iterates over `improve/*.md` program files, spawning Claude Code sessions to make focused improvements. Each program file defines what to improve, how to find work, and how to validate changes.
+更新工具 checkout 后重新构建，再用同一个绝对路径为目标项目运行 setup：
 
 ```bash
-# Scaffold an example program file
-ca improve init
-# Creates improve/example.md with a linting template
-
-# Generate the improvement script
-ca improve
-
-# Filter to specific topics
-ca improve --topics lint tests --max-iters 3
-
-# Preview without generating
-ca improve --dry-run
-
-# Run the generated script
-./improvement-loop.sh
-
-# Preview without executing Claude sessions
-IMPROVE_DRY_RUN=1 ./improvement-loop.sh
+cd "$CA_FORK_ROOT"
+git pull --ff-only origin feature/native-codex
+CA_FORK_REVISION="$(git rev-parse --short HEAD)"
+mkdir -p go/dist
+(cd go && go build \
+  -ldflags "-X github.com/nathandelacretaz/compound-agent/internal/build.Version=fork-$CA_FORK_REVISION -X github.com/nathandelacretaz/compound-agent/internal/build.Commit=$CA_FORK_REVISION" \
+  -o dist/ca ./cmd/ca)
+"$CA_FORK_ROOT/go/dist/ca" setup --repo-root "$CA_TARGET_REPO" --harness claude,codex --profile workflow
 ```
 
-Each iteration makes one focused improvement, commits it, and moves on. If an iteration finds nothing to improve or fails validation, it reverts cleanly and moves to the next topic. The loop tracks consecutive no-improvement results and stops early to avoid diminishing returns.
+如果将来模板变更与已安装文件冲突，先阅读报错并保留自己的修改，再手动合并；不要直接删除整个 skills 或记忆目录。
 
-Monitor progress with `ca watch --improve` to see live trace output from improvement sessions.
-
-## Automatic hooks
-
-Once installed, seven Claude Code hooks fire without any commands:
-
-| Hook | When it fires | What it does |
-|------|--------------|--------------|
-| `SessionStart` | Every new session | Loads high-severity lessons into context before you type anything |
-| `PreCompact` | Before context compression | Saves phase state so cook-it survives compaction |
-| `UserPromptSubmit` | Every prompt | Injects relevant memory items into context |
-| `PreToolUse` | During cook-it | Enforces phase gates — prevents jumping ahead |
-| `PostToolUse` | After tool success | Clears failure tracking state |
-| `PostToolUseFailure` | After tool failure | Tracks failures; suggests memory search after repeated errors |
-| `Stop` | Session end | Enforces phase gates — prevents skipping required steps |
-
-No configuration needed. `ca setup` wires them into your `.claude/settings.json`.
-
-## `/compound:architect`
-
-AI agents work best on well-scoped problems. When a task exceeds what fits comfortably in one context window, quality degrades — not from lack of capability but from too many competing concerns pulling in different directions.
-
-`/compound:architect` addresses this before the cook-it cycle begins. It takes a large system description and produces cook-it-ready epics via a structured 4-phase process:
-
-1. **Socratic** — builds a domain glossary and discovery mindmap; classifies decisions by reversibility
-2. **Spec** — produces system-level EARS requirements, C4 architecture diagrams, and a scenario table
-3. **Decompose** — runs 6 parallel subagents (bounded context mapping, dependency analysis, scope sizing, interface design, STPA hazard analysis, structural-semantic gap analysis) then synthesises into a proposed epic structure
-4. **Materialise** — creates beads epics with scope boundaries, interface contracts, and wired dependencies
-
-Three human approval gates separate the phases. Each output epic is sized for one cook-it cycle and includes an EARS subset for traceability back to the system spec.
+开发验证：
 
 ```bash
-/compound:architect "Build a data pipeline: ingestion, transformation, storage, and API layer"
+cd go
+go test ./...
+go vet ./...
+golangci-lint run ./...
 ```
 
-## Installation
+本仓库使用 `bd`（beads）跟踪任务。项目约束以 [AGENTS.md](AGENTS.md) 为准。
 
-```bash
-# Install as dev dependency
-pnpm add -D compound-agent
+## 文档与来源
 
-# One-shot setup (creates dirs, hooks, templates)
-npx ca setup
-```
+- [给 agent 的简明入口](llms.txt)
+- [项目指令](AGENTS.md)
+- [文档索引](docs/INDEX.md)
+- [架构说明](docs/ARCHITECTURE-V2.md)
+- [变更记录](CHANGELOG.md)
+- [第三方许可证](THIRD-PARTY-LICENSES.md)
 
-### Requirements
-
-- Node.js >= 20 (for `npx` wrapper — the CLI itself is a Go binary)
-- ~278MB disk space for the embedding model (one-time download, shared across projects)
-- Embedding runs via `ca-embed` Rust daemon (nomic-embed-text-v1.5 ONNX)
-
-### Windows Users
-
-Compound-agent requires WSL2 on Windows. Native Windows is not supported due to CGO and Unix socket dependencies.
-
-```bash
-# Install WSL2 (PowerShell as admin)
-wsl --install
-
-# Then install and run compound-agent inside WSL2
-pnpm add -D compound-agent
-npx ca setup
-```
-
-Run `ca doctor` inside WSL2 to verify your environment.
-
-## CLI Reference
-
-The CLI binary is `ca` (alias: `compound-agent`).
-
-### Capture
-
-| Command | Description |
-|---------|-------------|
-| `ca learn "<insight>"` | Capture a lesson manually |
-| `ca learn "<insight>" --trigger "<context>"` | Capture with trigger context |
-| `ca learn "<insight>" --severity high` | Set severity (low/medium/high) |
-| `ca learn "<insight>" --citation src/api.ts:42` | Attach file provenance |
-| `ca capture --input <file>` | Capture from structured input file |
-| `ca detect --input <file>` | Detect correction patterns in input |
-
-### Retrieval
-
-| Command | Description |
-|---------|-------------|
-| `ca search "<query>"` | Keyword search across memory (FTS5) |
-| `ca list` | List all memory items |
-| `ca list --invalidated` | List only invalidated items |
-| `ca check-plan --plan "<text>"` | Semantic search for plan-time retrieval |
-| `ca load-session` | Load high-severity items for session start |
-
-### Management
-
-| Command | Description |
-|---------|-------------|
-| `ca show <id>` | Display item details |
-| `ca update <id> --insight "..."` | Modify item fields |
-| `ca delete <id>` | Soft-delete an item |
-| `ca wrong <id>` | Mark item as invalid |
-| `ca wrong <id> --reason "..."` | Mark invalid with reason |
-| `ca validate <id>` | Re-enable an invalidated item |
-| `ca stats` | Database health and age distribution |
-| `ca rebuild` | Rebuild SQLite index from JSONL |
-| `ca compact` | Archive old items, remove tombstones |
-| `ca export` | Export items as JSON |
-| `ca import <file>` | Import items from JSONL file |
-| `ca prime` | Load workflow context (used by hooks) |
-| `ca verify-gates <epic-id>` | Verify review + compound tasks exist and are closed |
-| `ca phase-check` | Manage cook-it phase state (init/status/clean/gate) |
-| `ca audit` | Run audit checks against the codebase |
-| `ca rules check` | Run repository-defined rule checks |
-| `ca test-summary` | Run tests and output a compact summary |
-
-### Automation
-
-| Command | Description |
-|---------|-------------|
-| `ca loop` | Generate infinity loop script for autonomous epic processing |
-| `ca loop --epics <ids...>` | Target specific epic IDs |
-| `ca loop -o <path>` | Custom output path (default: `./infinity-loop.sh`) |
-| `ca loop --max-retries <n>` | Max retries per epic on failure (default: 1) |
-| `ca loop --force` | Overwrite existing script |
-| `ca loop --reviewers <names...>` | Enable review phase with specified reviewers (claude-sonnet, claude-opus, gemini, codex) |
-| `ca loop --review-every <n>` | Review every N completed epics (0 = end-only, default: 0) |
-| `ca loop --max-review-cycles <n>` | Max review/fix iterations (default: 3) |
-| `ca loop --review-blocking` | Fail loop if review not approved after max cycles |
-| `ca loop --review-model <model>` | Model for implementer fix sessions (default: claude-opus-4-6) |
-| `ca improve` | Generate improvement loop script from `improve/*.md` programs |
-| `ca improve --topics <names...>` | Run only specific topics |
-| `ca improve --max-iters <n>` | Max iterations per topic (default: 5) |
-| `ca improve --time-budget <seconds>` | Total time budget, 0=unlimited (default: 0) |
-| `ca improve --dry-run` | Validate and print plan without generating |
-| `ca improve --force` | Overwrite existing script |
-| `ca improve init` | Scaffold an example `improve/*.md` program file |
-| `ca watch` | Tail and pretty-print live trace from loop sessions |
-| `ca watch --epic <id>` | Watch a specific epic trace |
-| `ca watch --improve` | Watch improvement loop traces |
-| `ca watch --no-follow` | Print existing trace and exit (no live tail) |
-
-### Knowledge
-
-| Command | Description |
-|---------|-------------|
-| `ca knowledge "<query>"` | Hybrid search over indexed project docs |
-| `ca index-docs` | Index docs/ directory into knowledge base |
-
-### Setup
-
-| Command | Description |
-|---------|-------------|
-| `ca setup` | One-shot setup (hooks + templates) |
-| `ca setup --skip-hooks` | Setup without installing hooks |
-| `ca setup --json` | Output result as JSON |
-| `ca setup claude` | Install Claude Code hooks only |
-| `ca setup claude --status` | Check Claude Code integration health |
-| `ca setup claude --uninstall` | Remove Claude hooks only |
-| `ca setup claude --dry-run` | Preview what would change without writing |
-| `ca init` | Initialize compound-agent in current repo |
-| `ca init --skip-agents` | Skip AGENTS.md and template installation |
-| `ca init --skip-claude` | Skip Claude Code hooks installation |
-| `ca download-model --json` | Download embedding model with JSON output |
-| `ca about` | Show version, animation, and recent changelog |
-| `ca doctor` | Verify external dependencies and project health |
-
-## Memory Types
-
-| Type | Trigger means | Insight means | Example |
-|------|---------------|---------------|---------|
-| `lesson` | What happened | What was learned | "Polars 10x faster than pandas for large files" |
-| `solution` | The problem | The resolution | "Auth 401 fix: add X-Request-ID header" |
-| `pattern` | When it applies | Why it matters | `{ bad: "await in loop", good: "Promise.all" }` |
-| `preference` | The context | The preference | "Use uv over pip in this project" |
-
-### Retrieval Ranking
-
-```
-boost  = severity_boost * recency_boost * confirmation_boost
-         clamped to max 1.8
-score  = vector_similarity(query, item) * boost
-
-severity_boost:     high=1.5, medium=1.0, low=0.8
-recency_boost:      last 30d=1.2, older=1.0
-confirmation_boost: confirmed=1.3, unconfirmed=1.0
-```
-
-## FAQ
-
-**Q: How is this different from mem0?**
-A: mem0 is a cloud memory layer for general AI agents. Compound Agent is local-first with git-tracked storage and local embeddings — no API keys or cloud services needed. It also goes beyond memory with structured workflows, multi-agent review, and issue tracking.
-
-**Q: Does this work offline?**
-A: Yes, completely. Embeddings run locally via the `ca-embed` Rust daemon (nomic-embed-text-v1.5 ONNX). No network requests after the initial model download.
-
-**Q: How much disk space does it need?**
-A: ~278MB for the embedding model (one-time download, shared across projects) plus negligible space for lessons.
-
-**Q: Can I use it with other AI coding tools?**
-A: The CLI (`ca`) works standalone with any tool. Full hook integration is available for Claude Code and Gemini CLI.
-
-**Q: What happens if the embedding model isn't available?**
-A: Search gracefully falls back to keyword-only mode. Other commands that require embeddings will tell you what's missing. Run `ca doctor` to diagnose issues.
-
-**Q: Is the loop production-ready?**
-A: The loop works and has been used to ship real projects, including compound-agent itself. Long-duration autonomous runs across many epics are the current area of hardening. For 3–5 epic sequences, it is reliable today.
-
-## Development
-
-```bash
-cd go && go build -tags sqlite_fts5 ./cmd/ca   # Build CLI binary
-cd go && go test -tags sqlite_fts5 ./...        # Full test suite
-cd go && go vet -tags sqlite_fts5 ./...         # Static analysis
-```
-
-## Technology Stack
-
-| Component | Technology |
-|-----------|------------|
-| Language | Go |
-| Package Manager | Go modules (+ pnpm for npm wrapper) |
-| Build | go build with CGO + sqlite_fts5 tag |
-| Testing | go test + table-driven tests |
-| Storage | mattn/go-sqlite3 + FTS5 |
-| Embeddings | ca-embed (Rust daemon via IPC) |
-| CLI | Cobra |
-| Release | GoReleaser |
-| Issue Tracking | Beads (bd) |
-
-## Architecture
-
-```mermaid
-graph TD
-    subgraph "Claude Code Session"
-        H[Hooks] -->|SessionStart| P[ca prime]
-        H -->|UserPromptSubmit| UP[user-prompt hook]
-        H -->|PostToolUseFailure| TF[failure tracker]
-        H -->|PreToolUse| PG[phase guard]
-        H -->|Stop| SA[stop audit]
-    end
-
-    subgraph "CLI (Go + Cobra)"
-        CA[ca binary] --> LEARN[ca learn]
-        CA --> SEARCH[ca search]
-        CA --> LOOP[ca loop]
-        CA --> SETUP[ca setup]
-        CA --> DOCTOR[ca doctor]
-    end
-
-    subgraph "Storage"
-        JSONL[".claude/lessons/index.jsonl<br/>(git-tracked source of truth)"]
-        SQLITE[".claude/.cache/lessons.sqlite<br/>(FTS5 search index)"]
-        JSONL -->|rebuild| SQLITE
-    end
-
-    subgraph "Embeddings"
-        EMBED["ca-embed (Rust daemon)"] -->|IPC via Unix socket| VEC[Vector similarity]
-    end
-
-    UP -->|inject lessons| SEARCH
-    TF -->|suggest search| SEARCH
-    LEARN --> JSONL
-    SEARCH --> SQLITE
-    SEARCH --> VEC
-```
-
-Three layers work together:
-- **Portable storage**: JSONL in git for conflict-free collaboration
-- **Fast index**: SQLite + FTS5 for keyword search, rebuilt from JSONL on demand
-- **Semantic search**: Rust embedding daemon for vector similarity, falls back to keyword-only if unavailable
-
-## Documentation
-
-| Document | Purpose |
-|----------|---------|
-| [docs/ARCHITECTURE-V2.md](https://github.com/Nathandela/compound-agent/blob/main/docs/ARCHITECTURE-V2.md) | Three-layer architecture design |
-| [docs/MIGRATION.md](https://github.com/Nathandela/compound-agent/blob/main/docs/MIGRATION.md) | Migration guide from learning-agent |
-| [CHANGELOG.md](https://github.com/Nathandela/compound-agent/blob/main/CHANGELOG.md) | Version history |
-| [AGENTS.md](https://github.com/Nathandela/compound-agent/blob/main/AGENTS.md) | Agent workflow instructions |
-
-The most direct way to explore the system is to open this repository with an AI agent and ask it to walk you through the design — the project is structured precisely for that.
-
-## Acknowledgments
-
-Compound Agent builds on ideas and patterns from these projects:
-
-| Project | Influence |
-|---------|-----------|
-| [Compound Engineering Plugin](https://github.com/EveryInc/compound-engineering-plugin) | The "compound" philosophy — each unit of work makes subsequent units easier. Multi-agent review workflows and skills as encoded knowledge. |
-| [Beads](https://github.com/steveyegge/beads) | Git-backed JSONL + SQLite hybrid storage model, hash-based conflict-free IDs, dependency graphs |
-| [OpenClaw](https://github.com/openclaw/openclaw) | Claude Code integration patterns and hook-based workflow architecture |
-
-Also informed by research into [Reflexion](https://arxiv.org/abs/2303.11366) (verbal reinforcement learning), [Voyager](https://github.com/MineDojo/Voyager) (executable skill libraries), and production systems from mem0, Letta, and GitHub Copilot Memory.
-
-## Contributing
-
-Bug reports and feature requests are welcome via [Issues](https://github.com/Nathandela/compound-agent/issues). Pull requests are not accepted at this time — see [CONTRIBUTING.md](CONTRIBUTING.md) for details.
-
-## License
-
-MIT — see [LICENSE](LICENSE) for details.
-
-> The embedding model (nomic-embed-text-v1.5) is downloaded on-demand from Hugging Face under the Apache 2.0 license. See [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) for full dependency license information.
+本 fork 基于 [Nathan Delacrétaz 的 Compound Agent](https://github.com/Nathandela/compound-agent)，并保留上游署名。Bundled skills 来自 [Matt Pocock](https://github.com/mattpocock/skills)。两者均按 MIT 许可证分发；详见 [LICENSE](LICENSE) 和各 skill 的 `LICENSE`。上游链接用于来源说明，本 fork 的安装入口以本文开头的 Veture1 仓库与功能分支为准。
