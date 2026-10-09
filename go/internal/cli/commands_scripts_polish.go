@@ -44,22 +44,8 @@ func polishCmd() *cobra.Command {
 }
 
 func runPolish(cmd *cobra.Command, o *polishCmdOptions) error {
-	if o.compactPct < 0 || o.compactPct > 100 {
-		return fmt.Errorf("--compact-pct must be 0-100, got %d", o.compactPct)
-	}
-	if o.backend != "bg" && o.backend != "p" {
-		return fmt.Errorf("--backend must be 'bg' or 'p', got %q", o.backend)
-	}
-	if o.specFile == "" {
-		return fmt.Errorf("--spec-file is required")
-	}
-	if o.metaEpic == "" {
-		return fmt.Errorf("--meta-epic is required")
-	}
-	if !o.force {
-		if _, err := os.Stat(o.output); err == nil {
-			return fmt.Errorf("file %s already exists (use --force to overwrite)", o.output)
-		}
+	if err := validatePolishOptions(o); err != nil {
+		return err
 	}
 
 	reviewerList := strings.Split(o.reviewers, ",")
@@ -88,6 +74,28 @@ func runPolish(cmd *cobra.Command, o *polishCmdOptions) error {
 
 	cmd.Printf("[ok] Generated polish script: %s\n", o.output)
 	cmd.Println("Run it with: bash " + o.output)
+	return nil
+}
+
+func validatePolishOptions(o *polishCmdOptions) error {
+	if o.compactPct < 0 || o.compactPct > 100 {
+		return fmt.Errorf("--compact-pct must be 0-100, got %d", o.compactPct)
+	}
+	if o.backend != "bg" && o.backend != "p" {
+		return fmt.Errorf("--backend must be 'bg' or 'p', got %q", o.backend)
+	}
+	if o.specFile == "" {
+		return fmt.Errorf("--spec-file is required")
+	}
+	if o.metaEpic == "" {
+		return fmt.Errorf("--meta-epic is required")
+	}
+	if !o.force {
+		if _, err := os.Stat(o.output); err == nil {
+			return fmt.Errorf("file %s already exists (use --force to overwrite)", o.output)
+		}
+	}
+
 	return nil
 }
 

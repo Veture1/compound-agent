@@ -211,17 +211,13 @@ func DownloadModel(repoRoot string, progress func(string)) (*DownloadResult, err
 	}
 
 	// Download model
-	if progress != nil {
-		progress("Downloading model_quantized.onnx...")
-	}
+	reportDownloadProgress(progress, "model_quantized.onnx")
 	if err := downloadFile(hfModelURL, modelPath); err != nil {
 		return nil, fmt.Errorf("download model: %w", err)
 	}
 
 	// Download tokenizer
-	if progress != nil {
-		progress("Downloading tokenizer.json...")
-	}
+	reportDownloadProgress(progress, "tokenizer.json")
 	if err := downloadFile(hfTokenizerURL, tokenizerPath); err != nil {
 		os.Remove(modelPath) // Clean up partial download
 		return nil, fmt.Errorf("download tokenizer: %w", err)
@@ -231,6 +227,12 @@ func DownloadModel(repoRoot string, progress func(string)) (*DownloadResult, err
 		ModelPath:     modelPath,
 		TokenizerPath: tokenizerPath,
 	}, nil
+}
+
+func reportDownloadProgress(progress func(string), filename string) {
+	if progress != nil {
+		progress("Downloading " + filename + "...")
+	}
 }
 
 // httpClient is used for model downloads with a 10-minute timeout.

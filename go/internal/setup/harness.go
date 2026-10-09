@@ -122,7 +122,10 @@ func installGoose(repoRoot, binaryPath string, result *InitResult) error {
 	if err := reconcileHarnessFile(filepath.Join(repoRoot, ".goosehints"), templates.GooseHints(), result); err != nil {
 		return err
 	}
+	return installGooseRecipes(repoRoot, result)
+}
 
+func installGooseRecipes(repoRoot string, result *InitResult) error {
 	recipeDir := filepath.Join(repoRoot, ".goose", "recipes")
 	if err := os.MkdirAll(recipeDir, 0755); err != nil {
 		return fmt.Errorf("mkdir goose recipes dir: %w", err)

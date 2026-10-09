@@ -36,13 +36,13 @@ var phaseIndexMap = map[string]int{
 
 // maxPhaseIndex returns the highest phase index in the map.
 func maxPhaseIndex() int {
-	max := 0
+	maxIndex := 0
 	for _, idx := range phaseIndexMap {
-		if idx > max {
-			max = idx
+		if idx > maxIndex {
+			maxIndex = idx
 		}
 	}
-	return max
+	return maxIndex
 }
 
 // stateArtifactDir is the directory for compound-agent runtime state files.

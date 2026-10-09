@@ -101,48 +101,8 @@ func defaultImplementerModel(implementer string) (string, bool) {
 }
 
 func runLoop(cmd *cobra.Command, o *loopCmdOptions) error {
-	if o.compactPct < 0 || o.compactPct > 100 {
-		return fmt.Errorf("--compact-pct must be 0-100, got %d", o.compactPct)
-	}
-	if o.backend != "bg" && o.backend != "p" {
-		return fmt.Errorf("--backend must be 'bg' or 'p', got %q", o.backend)
-	}
-	// Normalize deprecated aliases (e.g. gemini -> agy) before validation so the
-	// canonical engine drives the rest of the run. Surface the deprecation note.
-	if canonical, warning := normalizeImplementer(o.implementer); warning != "" {
-		cmd.PrintErrln("[warn] " + warning)
-		o.implementer = canonical
-	}
-	if !validImplementerSet()[o.implementer] {
-		return fmt.Errorf("--implementer must be 'claude', 'goose', 'codex', or 'agy', got %q", o.implementer)
-	}
-	// codex/agy use PLAIN model names with their own defaults. When --model is not
-	// passed explicitly, swap the claude default for the engine default (overridable).
-	if !cmd.Flags().Changed("model") {
-		if def, ok := defaultImplementerModel(o.implementer); ok {
-			o.model = def
-		}
-	}
-	// The review fix-session feeds REVIEW_MODEL to the implementer engine (codex/agy),
-	// so its claude default is invalid there too. Swap it for the engine default unless
-	// --review-model was passed explicitly.
-	if !cmd.Flags().Changed("review-model") {
-		if def, ok := defaultImplementerModel(o.implementer); ok {
-			o.reviewModel = def
-		}
-	}
-	if o.reviewModels != "" && o.implementer != "goose" {
-		return fmt.Errorf("--review-models only applies to --implementer goose")
-	}
-	if o.implementer == "goose" {
-		// provider = before the first slash, model = everything after. The model
-		// half may itself contain slashes (e.g. openrouter/anthropic/claude-3.5-sonnet),
-		// so only require at least one slash with non-empty halves; do not reject
-		// additional slashes.
-		provider, model, ok := strings.Cut(o.model, "/")
-		if !ok || provider == "" || model == "" {
-			return fmt.Errorf("--implementer goose requires --model as provider/model (e.g. ollama/qwen2.5-coder:14b, deepseek/deepseek-chat), got %q", o.model)
-		}
+	if err := validateLoopOptions(cmd, o); err != nil {
+		return err
 	}
 	output := o.output
 	if output == "" {
@@ -165,40 +125,11 @@ func runLoop(cmd *cobra.Command, o *loopCmdOptions) error {
 		implementer:     o.implementer,
 	}
 
-	if o.reviewers != "" {
-		reviewerList := strings.Split(o.reviewers, ",")
-		// Reviewer names are validated per-implementer:
-		//   - goose: open-model review fleet of subrecipes (specialty names).
-		//   - codex/agy: only the CLI-direct reviewers {agy, codex}. A claude
-		//     reviewer would dispatch through agent_invoke, which on these seams runs
-		//     codex/agy (NOT claude), so it is rejected (codex review P2).
-		//   - claude: the full CLI-named reviewer set.
-		var reviewModels map[string]string
-		switch opts.implementer {
-		case "goose":
-			if err := validateGooseReviewers(reviewerList); err != nil {
-				return err
-			}
-			parsed, err := parseGooseReviewModels(o.reviewModels)
-			if err != nil {
-				return err
-			}
-			reviewModels = parsed
-		case "codex", "agy":
-			if err := validateCodexAgyReviewers(reviewerList); err != nil {
-				return err
-			}
-		default:
-			if err := validateReviewers(reviewerList); err != nil {
-				return err
-			}
-		}
-		opts.review = &loopReviewOptions{
-			reviewers: reviewerList, maxReviewCycles: o.maxReviewCycles,
-			reviewBlocking: o.reviewBlocking, reviewModel: o.reviewModel, reviewEvery: o.reviewEvery,
-			reviewModels: reviewModels,
-		}
+	review, err := buildLoopReviewOptions(o)
+	if err != nil {
+		return err
 	}
+	opts.review = review
 
 	script := generateLoopScript(opts)
 
@@ -211,6 +142,100 @@ func runLoop(cmd *cobra.Command, o *loopCmdOptions) error {
 	cmd.Printf("[ok] Generated infinity loop script: %s\n", output)
 	cmd.Println("Run it with: bash " + output)
 	return nil
+}
+
+func validateLoopOptions(cmd *cobra.Command, o *loopCmdOptions) error {
+	if o.compactPct < 0 || o.compactPct > 100 {
+		return fmt.Errorf("--compact-pct must be 0-100, got %d", o.compactPct)
+	}
+	if o.backend != "bg" && o.backend != "p" {
+		return fmt.Errorf("--backend must be 'bg' or 'p', got %q", o.backend)
+	}
+	// Normalize deprecated aliases (e.g. gemini -> agy) before validation so the
+	// canonical engine drives the rest of the run. Surface the deprecation note.
+	if canonical, warning := normalizeImplementer(o.implementer); warning != "" {
+		cmd.PrintErrln("[warn] " + warning)
+		o.implementer = canonical
+	}
+	if !validImplementerSet()[o.implementer] {
+		return fmt.Errorf("--implementer must be 'claude', 'goose', 'codex', or 'agy', got %q", o.implementer)
+	}
+	applyLoopModelDefaults(cmd, o)
+	return validateLoopModelOptions(o)
+}
+
+func applyLoopModelDefaults(cmd *cobra.Command, o *loopCmdOptions) {
+	// codex/agy use PLAIN model names with their own defaults. When --model is not
+	// passed explicitly, swap the claude default for the engine default (overridable).
+	if !cmd.Flags().Changed("model") {
+		if def, ok := defaultImplementerModel(o.implementer); ok {
+			o.model = def
+		}
+	}
+	// The review fix-session feeds REVIEW_MODEL to the implementer engine (codex/agy),
+	// so its claude default is invalid there too. Swap it for the engine default unless
+	// --review-model was passed explicitly.
+	if !cmd.Flags().Changed("review-model") {
+		if def, ok := defaultImplementerModel(o.implementer); ok {
+			o.reviewModel = def
+		}
+	}
+}
+
+func validateLoopModelOptions(o *loopCmdOptions) error {
+	if o.reviewModels != "" && o.implementer != "goose" {
+		return fmt.Errorf("--review-models only applies to --implementer goose")
+	}
+	if o.implementer == "goose" {
+		// provider = before the first slash, model = everything after. The model
+		// half may itself contain slashes (e.g. openrouter/anthropic/claude-3.5-sonnet),
+		// so only require at least one slash with non-empty halves; do not reject
+		// additional slashes.
+		provider, model, ok := strings.Cut(o.model, "/")
+		if !ok || provider == "" || model == "" {
+			return fmt.Errorf("--implementer goose requires --model as provider/model (e.g. ollama/qwen2.5-coder:14b, deepseek/deepseek-chat), got %q", o.model)
+		}
+	}
+	return nil
+}
+
+func buildLoopReviewOptions(o *loopCmdOptions) (*loopReviewOptions, error) {
+	if o.reviewers != "" {
+		reviewerList := strings.Split(o.reviewers, ",")
+		// Reviewer names are validated per-implementer:
+		//   - goose: open-model review fleet of subrecipes (specialty names).
+		//   - codex/agy: only the CLI-direct reviewers {agy, codex}. A claude
+		//     reviewer would dispatch through agent_invoke, which on these seams runs
+		//     codex/agy (NOT claude), so it is rejected (codex review P2).
+		//   - claude: the full CLI-named reviewer set.
+		var reviewModels map[string]string
+		switch o.implementer {
+		case "goose":
+			if err := validateGooseReviewers(reviewerList); err != nil {
+				return nil, err
+			}
+			parsed, err := parseGooseReviewModels(o.reviewModels)
+			if err != nil {
+				return nil, err
+			}
+			reviewModels = parsed
+		case "codex", "agy":
+			if err := validateCodexAgyReviewers(reviewerList); err != nil {
+				return nil, err
+			}
+		default:
+			if err := validateReviewers(reviewerList); err != nil {
+				return nil, err
+			}
+		}
+		return &loopReviewOptions{
+			reviewers: reviewerList, maxReviewCycles: o.maxReviewCycles,
+			reviewBlocking: o.reviewBlocking, reviewModel: o.reviewModel, reviewEvery: o.reviewEvery,
+			reviewModels: reviewModels,
+		}, nil
+	}
+
+	return nil, nil
 }
 
 // loopGenerateOptions holds all options for generating the loop script.
@@ -261,6 +286,13 @@ func generateLoopScript(opts loopGenerateOptions) string {
 		}
 	}
 
+	mainLoop := generateLoopMainSection(opts, impl)
+
+	return config + crashHandler + memorySafety + parseJSON +
+		epicSelector + promptBuilder + reviewSection + mainLoop
+}
+
+func generateLoopMainSection(opts loopGenerateOptions, impl string) string {
 	helpers := loopScriptHelpers()
 	seam := loopScriptSeamImpl(impl, opts.backend, opts.backendExplicit)
 	preLoop := loopScriptPreLoop()
@@ -280,11 +312,8 @@ func generateLoopScript(opts loopGenerateOptions) string {
 	epicResult := loopScriptEpicResult(triggerPeriodic)
 	postLoop := loopScriptPostLoop(triggerFinal)
 
-	mainLoop := helpers + seam + preLoop + triggerInit + whileHeader +
+	return helpers + seam + preLoop + triggerInit + whileHeader +
 		epicProcessing + epicResult + postLoop
-
-	return config + crashHandler + memorySafety + parseJSON +
-		epicSelector + promptBuilder + reviewSection + mainLoop
 }
 
 // loopScriptConfig returns the header, config vars, helpers, and mkdir section.
@@ -328,6 +357,11 @@ func loopScriptConfig(maxRetries int, escapedModel, escapedEpicIDs string, compa
 	}
 	fmt.Fprintf(&b, "\n")
 
+	return b.String() + loopScriptPrerequisites(implementer)
+}
+
+func loopScriptPrerequisites(implementer string) string {
+	var b strings.Builder
 	// Helpers
 	fmt.Fprintf(&b, "# Helpers\n")
 	fmt.Fprintf(&b, "timestamp() { date '+%%Y-%%m-%%d_%%H-%%M-%%S'; }\n")
@@ -1065,7 +1099,10 @@ func loopScriptCABackendLine(backend string, explicit bool) string {
 // changes because the DECISION is driven by "did we get a session id", not by the
 // brittle English refusal string.
 func loopScriptBootstrapPreflight() string {
-	return `
+	return bootstrapPreflightIsolation + bootstrapPreflightProbe + bootstrapPreflightFailure
+}
+
+const bootstrapPreflightIsolation = `
 # --- Bootstrap Preflight (R-BOOTSTRAP) ---
 # Detects whether the bypass-permissions disclaimer has been accepted on this machine.
 # Positive-signal: parse 8-hex session id from "backgrounded · <id>" line.
@@ -1121,7 +1158,9 @@ except Exception:
     fi
   fi
 
-  # Step 1: pre-probe worktree snapshot (same pattern as agent_dispatch / T3).
+`
+
+const bootstrapPreflightProbe = `  # Step 1: pre-probe worktree snapshot (same pattern as agent_dispatch / T3).
   local pre_snapshot
   pre_snapshot=$(git worktree list --porcelain 2>/dev/null | grep '^worktree ' | awk '{print $2}' || true)
 
@@ -1168,7 +1207,9 @@ PREFLIGHTEOF
     return 0
   fi
 
-  # No session id parsed: disclaimer not accepted (or dispatch failed).
+`
+
+const bootstrapPreflightFailure = `  # No session id parsed: disclaimer not accepted (or dispatch failed).
   log "FATAL: bootstrap_preflight: claude --bg did not return a bg session id."
   # Enrich message if the known refusal string is present (non-decisive; informational only).
   if printf '%s' "$probe_out" | grep -qF 'bypassPermissions requires accepting the disclaimer' 2>/dev/null; then
@@ -1184,7 +1225,6 @@ PREFLIGHTEOF
 bootstrap_preflight
 
 `
-}
 
 // loopScriptSeam returns the claude backend seam (default implementer). Kept as a
 // 2-arg wrapper so the existing ~40 test call sites compile and pin claude bytes.

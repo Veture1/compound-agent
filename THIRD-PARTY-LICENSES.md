@@ -22,6 +22,16 @@ All 413 packages in the dependency tree use permissive open-source licenses. No 
 
 ## Key Production Dependencies
 
+### Bundled agent skills
+
+All 38 skills from [mattpocock/skills](https://github.com/mattpocock/skills) are
+bundled at commit `49dd158d1076134a641b33efb035946536778336` (upstream plugin version
+1.3.1). Copyright (c) 2026 Matt Pocock; MIT License. Original skill files and
+supporting resources are preserved byte-for-byte under
+`go/internal/setup/templates/bundled-skills/mattpocock/`. Each skill carries the
+complete upstream `LICENSE` and a Compound-added `SOURCE.md`; both are installed
+with the skill. No upstream code is executed during setup.
+
 | Package | License | Notes |
 |---------|---------|-------|
 | better-sqlite3 | MIT | Bundles SQLite (public domain) |

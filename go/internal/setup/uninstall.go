@@ -73,6 +73,13 @@ func Uninstall(repoRoot string, opts UninstallOptions) (*UninstallResult, error)
 
 // uninstallHooks removes the managed compound-agent hooks from settings.json.
 func uninstallHooks(repoRoot string, result *UninstallResult) error {
+	if err := uninstallClaudeHooks(repoRoot, result); err != nil {
+		return err
+	}
+	return uninstallCodexHooks(repoRoot, result)
+}
+
+func uninstallClaudeHooks(repoRoot string, result *UninstallResult) error {
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
 	settingsExists, err := layout.SafePathExists(repoRoot, settingsPath)
 	if err != nil {
@@ -90,6 +97,10 @@ func uninstallHooks(repoRoot string, result *UninstallResult) error {
 			result.HooksRemoved = true
 		}
 	}
+	return nil
+}
+
+func uninstallCodexHooks(repoRoot string, result *UninstallResult) error {
 	codexHooks := filepath.Join(repoRoot, ".codex", "hooks.json")
 	exists, err := layout.SafePathExists(repoRoot, codexHooks)
 	if err != nil {
@@ -145,7 +156,12 @@ func uninstallTemplates(repoRoot string, result *UninstallResult) error {
 	if existed {
 		result.TemplatesRemoved = append(result.TemplatesRemoved, ".claude/plugin.json")
 	}
-	return uninstallCodexTemplates(repoRoot, result)
+	if err := uninstallCodexTemplates(repoRoot, result); err != nil {
+		return err
+	}
+	bundled, err := removeBundledSkills(repoRoot, bundledSkillRoots([]HarnessTarget{HarnessClaude, HarnessCodex}))
+	result.TemplatesRemoved = append(result.TemplatesRemoved, bundled...)
+	return err
 }
 
 func uninstallCodexTemplates(repoRoot string, result *UninstallResult) error {
@@ -206,13 +222,8 @@ func PlanUninstall(repoRoot string, opts UninstallOptions) []string {
 // than per-type because users care about "are hooks installed" more than
 // "which hook types are installed".
 func planHooks(repoRoot string) []string {
-	codexHooks := filepath.Join(repoRoot, ".codex", "hooks.json")
-	if exists, err := layout.SafePathExists(repoRoot, codexHooks); err == nil && exists {
-		if data, readErr := os.ReadFile(codexHooks); readErr == nil {
-			if _, changed, _, parseErr := removeManagedCodexHooks(data); parseErr == nil && changed {
-				return []string{"managed hooks in .codex/hooks.json"}
-			}
-		}
+	if hasManagedCodexHooks(repoRoot) {
+		return []string{"managed hooks in .codex/hooks.json"}
 	}
 	settingsPath := filepath.Join(repoRoot, ".claude", "settings.json")
 	if exists, err := layout.SafePathExists(repoRoot, settingsPath); err != nil || !exists {
@@ -238,6 +249,19 @@ func planHooks(repoRoot string) []string {
 	return nil
 }
 
+func hasManagedCodexHooks(repoRoot string) bool {
+	codexHooks := filepath.Join(repoRoot, ".codex", "hooks.json")
+	if exists, err := layout.SafePathExists(repoRoot, codexHooks); err != nil || !exists {
+		return false
+	}
+	data, err := os.ReadFile(codexHooks)
+	if err != nil {
+		return false
+	}
+	_, changed, _, err := removeManagedCodexHooks(data)
+	return err == nil && changed
+}
+
 // planTemplates lists template paths that would be removed.
 func planTemplates(repoRoot string) []string {
 	var plan []string
@@ -256,6 +280,7 @@ func planTemplates(repoRoot string) []string {
 			plan = append(plan, rel)
 		}
 	}
+	plan = append(plan, planBundledSkills(repoRoot)...)
 	return plan
 }
 

@@ -60,6 +60,28 @@ var gooseReviewQuality string
 //go:embed harness/codex
 var codexFS embed.FS
 
+//go:embed all:bundled-skills/mattpocock
+var bundledSkillsFS embed.FS
+
+// BundledSkillFiles returns the pinned Matt Pocock skills and supporting files,
+// keyed by skill-name/relative-path. Categories are flattened for native discovery.
+func BundledSkillFiles() map[string]string {
+	const root = "bundled-skills/mattpocock"
+	files := make(map[string]string)
+	_ = fs.WalkDir(bundledSkillsFS, root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, readErr := fs.ReadFile(bundledSkillsFS, p)
+		if readErr != nil {
+			return readErr
+		}
+		files[strings.TrimPrefix(p, root+"/")] = string(data)
+		return nil
+	})
+	return files
+}
+
 //go:embed harness/agy/AGENTS.md
 var agyMemory string
 

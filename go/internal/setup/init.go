@@ -64,6 +64,12 @@ type InitResult struct {
 	PluginCreated       bool
 	PluginUpdated       bool
 
+	// BundledSkillsInstalled counts newly created upstream SKILL.md files.
+	BundledSkillsInstalled int
+
+	// BundledSkillsPruned counts byte-identical bundled files removed on downgrade.
+	BundledSkillsPruned int
+
 	// Targets reports which harness install targets were installed.
 	Targets []HarnessTarget
 
@@ -410,18 +416,8 @@ func InitRepo(repoRoot string, opts InitOptions) (*InitResult, error) {
 	}
 	opts.Profile = resolveProfile(opts.Profile)
 
-	// Validate harness targets BEFORE any filesystem writes so an unknown
-	// target leaves no half-written state.
-	for _, target := range opts.Targets {
-		if !isValidHarness(target) {
-			return nil, fmt.Errorf(
-				"unknown harness target %q (valid: %s)", target, harnessTargetList())
-		}
-	}
-	if harnessListed(opts.Targets, HarnessCodex) {
-		if err := preflightCodex(repoRoot, opts); err != nil {
-			return nil, err
-		}
+	if err := preflightHarnessTargets(repoRoot, opts); err != nil {
+		return nil, err
 	}
 
 	result := &InitResult{Success: true}
@@ -445,8 +441,32 @@ func InitRepo(repoRoot string, opts InitOptions) (*InitResult, error) {
 		}
 		result.Targets = opts.Targets
 	}
+	if err := installBundledSkills(repoRoot, opts, result); err != nil {
+		return nil, err
+	}
 
 	return result, nil
+}
+
+func preflightHarnessTargets(repoRoot string, opts InitOptions) error {
+	// Validate harness targets BEFORE any filesystem writes so an unknown
+	// target leaves no half-written state.
+	for _, target := range opts.Targets {
+		if !isValidHarness(target) {
+			return fmt.Errorf(
+				"unknown harness target %q (valid: %s)", target, harnessTargetList())
+		}
+	}
+	if err := preflightBundledSkills(repoRoot, opts); err != nil {
+		return err
+	}
+	if harnessListed(opts.Targets, HarnessCodex) {
+		if err := preflightCodex(repoRoot, opts); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // installClaudeTarget performs the default .claude install (directories, hooks,

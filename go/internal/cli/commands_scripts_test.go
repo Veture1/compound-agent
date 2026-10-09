@@ -2094,9 +2094,10 @@ func TestBgBackend_NoTopLevelLocal(t *testing.T) {
 
 		// Count brace changes (simple heuristic sufficient for our templates).
 		for _, ch := range trimmed {
-			if ch == '{' {
+			switch ch {
+			case '{':
 				depth++
-			} else if ch == '}' {
+			case '}':
 				if depth > 0 {
 					depth--
 				}
@@ -2123,9 +2124,10 @@ func TestBgBackend_NoTopLevelLocal(t *testing.T) {
 
 		preDepth := depth
 		for _, ch := range trimmed {
-			if ch == '{' {
+			switch ch {
+			case '{':
 				depth++
-			} else if ch == '}' {
+			case '}':
 				if depth > 0 {
 					depth--
 				}

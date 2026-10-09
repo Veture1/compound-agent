@@ -23,6 +23,7 @@ AI coding agents forget everything between sessions. Each session starts with wh
 | 7 automatic hooks | Fire on session start, prompt submit, tool use, tool failure, pre-compact, phase guard, and session stop |
 | 5 phase skill files | Full workflow instructions for `architect`, `spec-dev`, `cook-it`, `work`, and `review` |
 | 5 deployed docs | Workflow reference, CLI reference, skills guide, integration guide, and overview |
+| 38 Matt Pocock skills | Engineering, productivity, miscellaneous, and experimental skills, with supporting files and MIT attribution |
 
 This is not a memory plugin bolted onto a text editor. It is the environment your agents run inside.
 
@@ -223,8 +224,11 @@ pnpm add -D compound-agent
 # One-shot setup (creates dirs, hooks, templates)
 npx ca setup
 
-# Install Codex-native hooks, six agents, and six workflow skills
+# Install Codex-native hooks, six agents, six workflow skills, and 38 Matt Pocock skills
 npx ca setup --harness codex
+
+# Install both Claude and Codex integrations in one command
+npx ca setup --harness claude,codex
 ```
 
 The Codex target writes `.codex/hooks.json`, six `.codex/agents/*.toml` role
@@ -233,6 +237,23 @@ project assets and do not rely on Claude-specific commands or agent definitions.
 Existing non-Compound hooks are preserved. Setup refuses to overwrite a conflicting
 Codex config, agent, or skill file, and generated hooks always pin the resolved local
 `ca` executable instead of running an unpinned package command.
+
+The default `full` and `workflow` profiles also install all 38 skills from
+[mattpocock/skills](https://github.com/mattpocock/skills), including its experimental
+and miscellaneous skills. The snapshot is embedded in the CLI, so installing these
+skills needs no separate download or `npx skills add` command. Claude receives
+`.claude/skills/<name>/`; Codex, Goose, and Antigravity receive
+`.agents/skills/<name>/`. Supporting scripts, reference documents, agent metadata,
+the MIT license, and a `SOURCE.md` recording the pinned commit accompany each skill.
+Invoke skills by their upstream names, such as `$grill-me` or `$tdd` in Codex.
+Project instructions still govern issue tracking and approval requirements. Run
+`setup-matt-pocock-skills` if you want its optional project-specific configuration.
+
+The `minimal` profile and `--skip-templates` omit this bundle. Setup refuses conflicting
+files before writing; uninstall and confirmed profile downgrades remove only unchanged
+bundled files, preserving user edits. The snapshot does not auto-update from upstream;
+refreshing it requires a Compound update. This feature is available in builds from
+this checkout and will reach npm users after the next published release.
 
 ### Requirements
 

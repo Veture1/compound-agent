@@ -142,25 +142,27 @@ func resolveRoot(repoRoot string) string {
 // printInitResultJSON prints the InitResult as JSON (shared by init and setup).
 func printInitResultJSON(cmd *cobra.Command, result *setup.InitResult) error {
 	payload := map[string]any{
-		"success":             result.Success,
-		"hooksInstalled":      result.HooksInstalled,
-		"hooksUpgraded":       result.HooksUpgraded,
-		"pluginUpdated":       result.PluginUpdated,
-		"dirsCreated":         len(result.DirsCreated),
-		"filesCreated":        len(result.FilesCreated),
-		"agentsInstalled":     result.AgentsInstalled,
-		"agentsUpdated":       result.AgentsUpdated,
-		"commandsInstalled":   result.CommandsInstalled,
-		"commandsUpdated":     result.CommandsUpdated,
-		"skillsInstalled":     result.SkillsInstalled,
-		"skillsUpdated":       result.SkillsUpdated,
-		"roleSkillsInstalled": result.RoleSkillsInstalled,
-		"roleSkillsUpdated":   result.RoleSkillsUpdated,
-		"docsInstalled":       result.DocsInstalled,
-		"docsUpdated":         result.DocsUpdated,
-		"researchInstalled":   result.ResearchInstalled,
-		"researchUpdated":     result.ResearchUpdated,
-		"templatesPruned":     result.TemplatesPruned,
+		"success":                result.Success,
+		"hooksInstalled":         result.HooksInstalled,
+		"hooksUpgraded":          result.HooksUpgraded,
+		"pluginUpdated":          result.PluginUpdated,
+		"dirsCreated":            len(result.DirsCreated),
+		"filesCreated":           len(result.FilesCreated),
+		"agentsInstalled":        result.AgentsInstalled,
+		"agentsUpdated":          result.AgentsUpdated,
+		"commandsInstalled":      result.CommandsInstalled,
+		"commandsUpdated":        result.CommandsUpdated,
+		"skillsInstalled":        result.SkillsInstalled,
+		"skillsUpdated":          result.SkillsUpdated,
+		"bundledSkillsInstalled": result.BundledSkillsInstalled,
+		"bundledSkillsPruned":    result.BundledSkillsPruned,
+		"roleSkillsInstalled":    result.RoleSkillsInstalled,
+		"roleSkillsUpdated":      result.RoleSkillsUpdated,
+		"docsInstalled":          result.DocsInstalled,
+		"docsUpdated":            result.DocsUpdated,
+		"researchInstalled":      result.ResearchInstalled,
+		"researchUpdated":        result.ResearchUpdated,
+		"templatesPruned":        result.TemplatesPruned,
 	}
 	// Only emit targets when harness targets were selected so the default
 	// init/setup JSON output stays unchanged.
@@ -196,6 +198,17 @@ func printInitResultText(cmd *cobra.Command, result *setup.InitResult) {
 
 // printSetupResultText prints the text summary for the setup command.
 func printSetupResultText(cmd *cobra.Command, result *setup.InitResult) {
+	printSetupHooksSummary(cmd, result)
+	if result.PluginUpdated {
+		cmd.Println("  Plugin: version updated in .claude/plugin.json")
+	}
+	cmd.Printf("  Directories: %d created\n", len(result.DirsCreated))
+	printTemplatesSummary(cmd, result)
+	printMdUpdates(cmd, result)
+	printWarnings(cmd, result)
+}
+
+func printSetupHooksSummary(cmd *cobra.Command, result *setup.InitResult) {
 	codexOnly := len(result.Targets) == 1 && result.Targets[0] == setup.HarnessCodex
 	claudeOnly := len(result.Targets) == 0 ||
 		(len(result.Targets) == 1 && result.Targets[0] == setup.HarnessClaude)
@@ -216,13 +229,6 @@ func printSetupResultText(cmd *cobra.Command, result *setup.InitResult) {
 			cmd.Println("  Hooks: installed for selected harnesses")
 		}
 	}
-	if result.PluginUpdated {
-		cmd.Println("  Plugin: version updated in .claude/plugin.json")
-	}
-	cmd.Printf("  Directories: %d created\n", len(result.DirsCreated))
-	printTemplatesSummary(cmd, result)
-	printMdUpdates(cmd, result)
-	printWarnings(cmd, result)
 }
 
 // printWarnings prints any non-fatal install advisories.
@@ -476,6 +482,12 @@ func statusLabel(installed bool, stale bool, duplicated bool) string {
 
 // printTemplatesSummary prints installed/updated template counts.
 func printTemplatesSummary(cmd *cobra.Command, result *setup.InitResult) {
+	if result.BundledSkillsInstalled > 0 {
+		cmd.Printf("  Matt Pocock skills: %d installed\n", result.BundledSkillsInstalled)
+	}
+	if result.BundledSkillsPruned > 0 {
+		cmd.Printf("  Matt Pocock skills: %d unchanged files removed\n", result.BundledSkillsPruned)
+	}
 	totalInstalled := result.AgentsInstalled + result.CommandsInstalled +
 		result.SkillsInstalled + result.RoleSkillsInstalled + result.DocsInstalled +
 		result.ResearchInstalled
@@ -576,28 +588,7 @@ func doctorCmd() *cobra.Command {
 func runDoctorChecks(repoRoot string) []doctorCheck {
 	var checks []doctorCheck
 
-	// 1. A supported harness directory exists.
-	claudeDir := filepath.Join(repoRoot, ".claude")
-	codexDir := filepath.Join(repoRoot, ".codex")
-	if _, err := os.Stat(claudeDir); err == nil {
-		checks = append(checks, doctorCheck{Name: ".claude/ directory exists", Status: "pass"})
-	} else if _, err := os.Stat(codexDir); err == nil {
-		checks = append(checks, doctorCheck{Name: ".codex/ directory exists", Status: "pass"})
-	} else {
-		checks = append(checks, doctorCheck{Name: "Harness configuration directory exists", Status: "fail", Fix: "Run: ca setup --harness <target>"})
-	}
-
-	// 2. Lessons index exists
-	indexPath, indexErr := layout.ResolveLessonsPath(repoRoot)
-	var indexInfo os.FileInfo
-	if indexErr == nil {
-		indexInfo, indexErr = os.Stat(indexPath)
-	}
-	if indexErr == nil && indexInfo.Mode().IsRegular() {
-		checks = append(checks, doctorCheck{Name: "Lessons index present", Status: "pass"})
-	} else {
-		checks = append(checks, doctorCheck{Name: "Lessons index present", Status: "fail", Fix: "Run: ca setup"})
-	}
+	checks = append(checks, checkHarnessDirectory(repoRoot), checkDoctorLessonsIndex(repoRoot))
 
 	// 3. Claude hooks configured
 	checks = append(checks, checkHooks(repoRoot))
@@ -633,6 +624,32 @@ func runDoctorChecks(repoRoot string) []doctorCheck {
 	}
 
 	return checks
+}
+
+func checkHarnessDirectory(repoRoot string) doctorCheck {
+	// 1. A supported harness directory exists.
+	claudeDir := filepath.Join(repoRoot, ".claude")
+	codexDir := filepath.Join(repoRoot, ".codex")
+	if _, err := os.Stat(claudeDir); err == nil {
+		return doctorCheck{Name: ".claude/ directory exists", Status: "pass"}
+	}
+	if _, err := os.Stat(codexDir); err == nil {
+		return doctorCheck{Name: ".codex/ directory exists", Status: "pass"}
+	}
+	return doctorCheck{Name: "Harness configuration directory exists", Status: "fail", Fix: "Run: ca setup --harness <target>"}
+}
+
+func checkDoctorLessonsIndex(repoRoot string) doctorCheck {
+	// 2. Lessons index exists
+	indexPath, indexErr := layout.ResolveLessonsPath(repoRoot)
+	var indexInfo os.FileInfo
+	if indexErr == nil {
+		indexInfo, indexErr = os.Stat(indexPath)
+	}
+	if indexErr == nil && indexInfo.Mode().IsRegular() {
+		return doctorCheck{Name: "Lessons index present", Status: "pass"}
+	}
+	return doctorCheck{Name: "Lessons index present", Status: "fail", Fix: "Run: ca setup"}
 }
 
 // checkHooks verifies Claude Code hooks are installed and healthy.

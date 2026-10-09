@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Bundle all 38 Matt Pocock skills at pinned upstream commit
+  `49dd158d1076134a641b33efb035946536778336`, with supporting files and MIT
+  attribution. Workflow/full init and setup install them offline into native
+  harness skill directories; conflicts fail before writes, and uninstall or
+  confirmed minimal downgrades preserve modified files.
+
 - `ca setup --harness codex` now installs native Codex hooks, six custom agent
   roles, and six Compound workflow skills with profile, skip-flag, binary-path,
   collision-safe reconciliation, confirmed profile pruning, and uninstall
@@ -18,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   existing config, agent, or skill collisions are never overwritten.
 
 ### Changed
+
+- Split existing setup, download, and loop helpers without changing behavior,
+  and remove local built-in name shadowing so the full Go lint gate passes.
 
 - Project memory is harness-neutral: authoritative JSONL now lives under
   `.compound-agent/lessons/` and rebuildable caches under
